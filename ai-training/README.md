@@ -25,10 +25,22 @@ Read DATASET_GOVERNANCE.md. Keep private data, checkpoints, adapters, and evalua
 
 The CPU-safe dataset validator and unit tests require Python 3.11 or newer. Run `python ai-training/scripts/dataset_factory.py validate ai-training/datasets/starter/general.jsonl` and `python -m unittest discover -s ai-training/tests -v`. GitHub Actions validates notebook JSON, authored JSONL, Python syntax, and the dataset tests. GPU training is not run in CI.
 
-## Live verification so far
+## Live verification (2026-11-28)
 
-The master notebook has been run in Google Colab. It cloned this development branch, mounted Google Drive, created the JARVIS folder tree, passed a Drive write/read probe, and validated the authored starter fixture. The assigned runtime was CPU-only: Python 3.13.18, PyTorch 2.14.1+cpu, 12.67 GiB RAM, and 107.61 GiB free runtime disk. The hardware report is saved at `MyDrive/JARVIS_AI/runs/hardware_reports/latest.json`. Dataset validation returned two valid unique records from two source groups; these are tooling fixtures, not training data.
+A connected free Colab Tesla T4 run completed hardware and Drive checks. The recorded environment was Python 3.13.16, PyTorch 2.14.1+cu130, CUDA available, 14.56 GiB VRAM, 12.67 GiB RAM, and 112.53 GiB free runtime disk. The Drive folder/write-read probe passed. The refreshed report is saved at `MyDrive/JARVIS_AI/runs/hardware_reports/latest.json`.
+
+The starter dataset validator returned two valid unique authored smoke records from two source groups. These records are fixtures, not a training corpus.
+
+The selected baseline candidate was `Qwen/Qwen2.5-1.5B-Instruct`, pinned to immutable revision `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`. The model loaded on the T4 and performed real inference. Its first edit proposal used unsupported operation names and was rejected. After narrowing the generation prompt to the supported contract, the model returned a schema-valid `set_scene_transition` plan. JARVIS normalized and applied that plan to a safe two-scene fixture: the target transition changed from `slide` to `fade`, and an assertion confirmed the input project remained unchanged.
+
+Evidence was written to private Drive:
+- `MyDrive/JARVIS_AI/runs/logs/baseline_safe_edit_plan.json` records the model revision, runtime, safe project, and raw baseline generation.
+- `MyDrive/JARVIS_AI/runs/logs/model_generated_safe_edit_plan.json` records the schema-valid model plan, Node exit code 0, and validation/execution result.
+
+These checks establish that baseline inference and the tested safe edit-plan path work in this Colab run. They do not establish broad model quality or production readiness.
 
 ## Honest release status
 
-The notebook and scripts are implemented, and the live audit/data-validation stage has been verified. No baseline model inference, model-generated edit plan, training, checkpoint, adapter, evaluation result, trained model, endpoint, or deployment is claimed. A release manifest defaults to deployment disabled. Read the training, evaluation, recovery, deployment, and Android guides under docs/.
+No training was run. No training checkpoint, resumable checkpoint, LoRA adapter, held-out evaluation, or trained model exists. Training is deferred because the Drive corpus contains only two smoke fixtures; a sufficiently large, curated, consented or otherwise licensed, and human-reviewed source-separated dataset has not been supplied. Do not train on the smoke fixtures.
+
+No production endpoint was deployed. The Vercel PR preview was reported Ready but redirected to sign-in, so live deployment health could not be tested. A release manifest defaults to deployment disabled. Read the training, evaluation, recovery, deployment, and Android guides under docs/.
