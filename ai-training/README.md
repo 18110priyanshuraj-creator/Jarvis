@@ -1,62 +1,46 @@
 # JARVIS AI Training Workspace
 
-This workspace is for a controlled, reproducible JARVIS model-adaptation pipeline. It is not a web scraper and it does not train on every URL or video that can be found online.
+This branch contains a staged, Colab-oriented model adaptation workflow. It does not train on arbitrary web pages or videos and does not claim a model is trained before a real GPU run produces verifiable artifacts.
 
-## The correct architecture
+## Architecture
 
-Use four separate mechanisms for four different jobs:
+1. A pretrained instruction model supplies broad language capability.
+2. The existing Knowledge pipeline retrieves reviewed, current facts.
+3. LoRA/QLoRA SFT teaches repeatable JARVIS behavior and structured edit proposals.
+4. Existing deterministic media tools perform edits after server validation and user review.
 
-1. **Pretrained foundation model** — supplies general language ability. Do not try to recreate a large foundation model from scratch in a 4 GB Android device or an ordinary Colab session.
-2. **Retrieval-augmented generation (RAG)** — supplies current, source-grounded facts from the reviewed JARVIS Knowledge Library. New reviewed knowledge can be retrieved without retraining model weights.
-3. **Supervised fine-tuning (SFT) with LoRA/QLoRA** — teaches repeatable JARVIS behavior: how to interpret editing briefs, generate validated timeline plans, choose tools, explain decisions and recover from errors.
-4. **Deterministic editing tools** — actually trim, sequence, caption, mix, render and verify media. A language model must propose typed operations; the engine validates and executes them.
+The existing provider, edit-plan validator, media engine, visual analysis, knowledge, learning, and Android Companion remain the production foundations. Read docs/JARVIS_HYBRID_AI_ARCHITECTURE.md for boundaries and limitations.
 
-A model that has only read text examples will not automatically gain the ability to see video, hear audio or render a project. Multimodal tasks need aligned frame/audio/transcript examples and a compatible multimodal model. The first milestone should use existing media-analysis tools and a text model that produces structured edit plans.
+## Start here
 
-## Data location
+Open notebooks/JARVIS_Hybrid_Master_Training.ipynb on this branch in Colab. Begin with the hardware audit stage. Mount Drive through the official Google prompt. Review model_candidates.json and current official model terms before choosing a model. Training requires a measured eligible CUDA GPU, an immutable model revision, and reviewed source-separated data. Free Colab GPU access is not guaranteed.
 
-Keep code and small synthetic examples in GitHub. Keep private or large data and training artifacts in private Google Drive storage.
+The existing notebooks/00_hardware_and_drive_audit.ipynb remains available for hardware and Drive setup by itself. Modular notebooks 01 through 07 cover candidate selection, source approval, dataset splits, editing examples, QLoRA, evaluation, and adapter release checks.
 
-Recommended Drive root:
+## Data and artifacts
 
-MyDrive/JARVIS_AI/
-- source_manifests/
-- approved_corpus/
-- derived_notes/
-- datasets/train/
-- datasets/validation/
-- datasets/test/
-- runs/
-- checkpoints/
-- adapters/
-- evaluation_reports/
-- backups/
+Read DATASET_GOVERNANCE.md. Keep private data, checkpoints, adapters, and evaluation outputs in private Google Drive. GitHub contains only code, schemas, and small authored smoke fixtures. The starter examples are not enough to train a useful model. Unknown source rights, secrets, private conversations, and unapproved media must be excluded.
 
-Never store private credentials, personal user data, unlicensed media or large model checkpoints in this public repository.
+## Local checks
 
-## First action
+The CPU-safe dataset validator and unit tests require Python 3.11 or newer. Run `python ai-training/scripts/dataset_factory.py validate ai-training/datasets/starter/general.jsonl` and `python -m unittest discover -s ai-training/tests -v`. GitHub Actions validates notebook JSON, authored JSONL, Python syntax, and the dataset tests. GPU training is not run in CI.
 
-Open notebooks/00_hardware_and_drive_audit.ipynb in Google Colab and run it from top to bottom. It checks the actual runtime GPU, VRAM, RAM and disk, mounts Drive with your consent, creates the folders above, clones this repository and saves a hardware report to Drive.
+## Live verification (2026-11-28)
 
-Do not select a base model or start fine-tuning until the hardware report is available. Colab GPU type and availability vary, especially on the free tier.
+A connected free Colab Tesla T4 run completed hardware and Drive checks. The recorded environment was Python 3.13.16, PyTorch 2.14.1+cu130, CUDA available, 14.56 GiB VRAM, 12.67 GiB RAM, and 112.53 GiB free runtime disk. The Drive folder/write-read probe passed. The refreshed report is saved at `MyDrive/JARVIS_AI/runs/hardware_reports/latest.json`.
 
-## Planned notebook sequence
+The starter dataset validator returned two valid unique authored smoke records from two source groups. These records are fixtures, not a training corpus.
 
-- 00_hardware_and_drive_audit.ipynb — created; hardware and Drive setup only.
-- 01_model_selection_and_baseline.ipynb — select a license-compatible model that fits the measured GPU; benchmark before training.
-- 02_source_manifest_and_corpus_ingestion.ipynb — ingest only approved source material.
-- 03_dataset_cleaning_and_splits.ipynb — deduplicate, validate, remove secrets and create source-separated train/validation/test sets.
-- 04_editing_instruction_dataset.ipynb — prepare supervised editing examples and timeline JSON targets.
-- 05_lora_sft_training.ipynb — train a small adapter with resumable checkpoints.
-- 06_evaluation_and_regression.ipynb — compare base and tuned model on unseen tasks and existing JARVIS tests.
-- 07_export_and_api_smoke_test.ipynb — export adapter metadata and test an authenticated OpenAI-compatible endpoint.
+The selected baseline candidate was `Qwen/Qwen2.5-1.5B-Instruct`, pinned to immutable revision `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`. The model loaded on the T4 and performed real inference. Its first edit proposal used unsupported operation names and was rejected. After narrowing the generation prompt to the supported contract, the model returned a schema-valid `set_scene_transition` plan. JARVIS normalized and applied that plan to a safe two-scene fixture: the target transition changed from `slide` to `fade`, and an assertion confirmed the input project remained unchanged.
 
-The later notebooks should be generated only after choosing a specific base model and checking its tokenizer, chat template, license, library compatibility and hardware fit. Do not leave fake notebooks that appear to train a model but have unverified settings.
+Evidence was written to private Drive:
+- `MyDrive/JARVIS_AI/runs/logs/baseline_safe_edit_plan.json` records the model revision, runtime, safe project, and raw baseline generation.
+- `MyDrive/JARVIS_AI/runs/logs/model_generated_safe_edit_plan.json` records the schema-valid model plan, Node exit code 0, and validation/execution result.
 
-## Data governance
+These checks establish that baseline inference and the tested safe edit-plan path work in this Colab run. They do not establish broad model quality or production readiness.
 
-Read DATASET_GOVERNANCE.md before collecting or importing content. Every source needs provenance, license or permission evidence, allowed purposes, acquisition method and a checksum. Unknown or denied sources must be excluded from training.
+## Honest release status
 
-## Model release rule
+No training was run. No training checkpoint, resumable checkpoint, LoRA adapter, held-out evaluation, or trained model exists. Training is deferred because the Drive corpus contains only two smoke fixtures; a sufficiently large, curated, consented or otherwise licensed, and human-reviewed source-separated dataset has not been supplied. Do not train on the smoke fixtures.
 
-A training run is not successful merely because loss decreases. Compare the original base model and adapter on the same held-out tasks. Require valid JSON plans, safe tool selection, correct timeline operations, sensible editing decisions, and no unacceptable regressions before creating a release.
+No production endpoint was deployed. The Vercel PR preview was reported Ready but redirected to sign-in, so live deployment health could not be tested. A release manifest defaults to deployment disabled. Read the training, evaluation, recovery, deployment, and Android guides under docs/.
