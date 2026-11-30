@@ -11,6 +11,14 @@ services:
         value: production
       - key: JARVIS_PASSWORD
         sync: false
+      - key: JARVIS_AI_PRIMARY_PROVIDER
+        value: qwen
+      - key: JARVIS_QWEN_BASE_URL
+        sync: false
+      - key: JARVIS_QWEN_API_KEY
+        sync: false
+      - key: JARVIS_QWEN_MODEL
+        value: jarvis-qwen-1.5b-lora
       - key: JARVIS_AI_BASE_URL
         value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: JARVIS_AI_MODEL
