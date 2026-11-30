@@ -383,6 +383,17 @@ export async function createChatCompletion(messages, options = {}, fetchImpl = g
 
   const primary = readConfiguration("qwen");
   const fallback = readConfiguration("gemini");
+  const toolConversation = (Array.isArray(options.tools) && options.tools.length > 0) ||
+    (Array.isArray(messages) && messages.some(message =>
+      message?.role === "tool" || (message?.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0)
+    ));
+  if (toolConversation) {
+    if (!fallback.configured || !fallback.enabled) {
+      throw providerError("Gemini must be configured for JARVIS tool-calling requests while the Qwen inference endpoint is text-only.", "AI_TOOL_PROVIDER_UNAVAILABLE");
+    }
+    const toolResult = await createChatCompletionWithConfig(messages, options, fetchImpl, fallback);
+    return { ...toolResult, routedForTools: true, primaryProvider: "jarvis-qwen" };
+  }
   if (!primary.configured) {
     if (fallback.configured && fallback.enabled) {
       return createChatCompletionWithConfig(messages, options, fetchImpl, fallback);
