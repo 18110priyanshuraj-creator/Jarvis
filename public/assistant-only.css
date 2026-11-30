@@ -1,0 +1,130 @@
+/* JARVIS Assistant-only interface: keep the existing assistant engine and auth intact. */
+html, body {
+  width: 100%;
+  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+body { overflow-x: hidden; }
+#app-shell {
+  display: block !important;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+#app-shell > .sidebar,
+#app-shell > #menu-backdrop,
+#app-shell > .main-area > .topbar,
+#app-shell > .main-area > .view:not(#view-chat) {
+  display: none !important;
+}
+#app-shell > .main-area {
+  display: flex !important;
+  width: 100% !important;
+  height: 100dvh;
+  min-height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+#view-chat.chat-view {
+  display: flex !important;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh !important;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.orbital-experience {
+  box-sizing: border-box;
+  display: grid !important;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: clamp(8px, 1.8vh, 18px);
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh !important;
+  padding: max(18px, env(safe-area-inset-top)) clamp(16px, 4vw, 42px) max(14px, env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+.orbital-experience::before { top: 45%; }
+.orbital-stage {
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  width: min(72vw, 43svh, 470px);
+  height: auto;
+  aspect-ratio: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+}
+.orbital-status-wrap {
+  grid-row: 2;
+  align-self: start;
+  margin: 0;
+  min-height: 24px;
+}
+.assistant-readiness,
+.assistant-quick-actions,
+.orbital-footer,
+.orbital-preferences {
+  display: none !important;
+}
+.orbital-messages {
+  grid-row: 3;
+  align-self: stretch;
+  width: min(100%, 760px);
+  max-width: 760px;
+  max-height: none;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 4px 4px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.orbital-composer {
+  grid-row: 4;
+  align-self: end;
+  width: min(100%, 760px);
+  max-width: 760px;
+  margin: 0 auto;
+  margin-bottom: 2px;
+  padding: 9px 10px 9px 20px;
+  min-height: 58px;
+}
+.orbital-composer textarea {
+  min-height: 38px;
+  max-height: 120px;
+  font-size: 16px;
+  resize: none;
+}
+.orbital-send {
+  width: 42px;
+  height: 42px;
+  font-size: 1.3rem;
+}
+.orbital-composer:focus-within {
+  border-color: rgba(248, 178, 95, .58);
+  box-shadow: 0 0 0 3px rgba(248, 178, 95, .06), 0 8px 38px rgba(0,0,0,.32);
+}
+@media (max-height: 620px) {
+  .orbital-stage { width: min(58vw, 37svh, 360px); }
+  .orbital-experience { gap: 5px; }
+}
+@media (max-width: 640px) {
+  .orbital-experience {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    padding-left: 13px;
+    padding-right: 13px;
+  }
+  .orbital-stage { width: min(76vw, 42svh, 390px); }
+  .orbital-status { font-size: .78rem; }
+  .orbital-composer { padding-left: 16px; }
+  .orbital-messages { max-height: none; }
+}
