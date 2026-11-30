@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import os
 import secrets
+from collections import deque
 import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import torch
-from fastapi import FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -103,6 +105,25 @@ app = FastAPI(
     redoc_url=None,
     lifespan=lifespan,
 )
+
+
+REQUEST_TIMES = deque()
+MAX_REQUESTS_PER_MINUTE = 10
+
+
+@app.middleware("http")
+async def inference_rate_limit(request: Request, call_next):
+    if request.url.path == "/v1/chat/completions":
+        now = time.monotonic()
+        while REQUEST_TIMES and now - REQUEST_TIMES[0] > 60:
+            REQUEST_TIMES.popleft()
+        if len(REQUEST_TIMES) >= MAX_REQUESTS_PER_MINUTE:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Inference rate limit reached. Try again in one minute."},
+            )
+        REQUEST_TIMES.append(now)
+    return await call_next(request)
 
 
 def verify_bearer_token(authorization: str | None) -> None:
