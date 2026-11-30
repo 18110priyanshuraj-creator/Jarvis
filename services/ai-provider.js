@@ -364,14 +364,10 @@ async function createChatCompletionWithConfig(messages, options = {}, fetchImpl 
 
 
 function canFailOverToGemini(error) {
-  return [
-    "AI_PROVIDER_TIMEOUT",
-    "AI_PROVIDER_NETWORK_ERROR",
-    "AI_PROVIDER_TEMPORARY_ERROR",
-    "AI_PROVIDER_ERROR",
-    "AI_PROVIDER_EMPTY_RESPONSE",
-    "AI_PROVIDER_INVALID_RESPONSE"
-  ].includes(error?.code);
+  if (["AI_PROVIDER_TIMEOUT", "AI_PROVIDER_NETWORK_ERROR", "AI_PROVIDER_TEMPORARY_ERROR",
+    "AI_PROVIDER_ERROR", "AI_PROVIDER_EMPTY_RESPONSE", "AI_PROVIDER_INVALID_RESPONSE",
+    "AI_PROVIDER_INVALID_TOOL_CALL"].includes(error?.code)) return true;
+  return error?.code === "AI_PROVIDER_REQUEST_ERROR" && [401, 403, 408, 429, 500, 502, 503, 504].includes(error?.status);
 }
 
 /**
