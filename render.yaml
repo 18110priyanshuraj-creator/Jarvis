@@ -11,6 +11,16 @@ services:
         value: production
       - key: JARVIS_PASSWORD
         sync: false
+      - key: JARVIS_AI_PRIMARY_PROVIDER
+        value: qwen
+      - key: JARVIS_QWEN_BASE_URL
+        sync: false
+      - key: JARVIS_QWEN_API_KEY
+        sync: false
+      - key: JARVIS_QWEN_MODEL
+        value: jarvis-qwen-1.5b-lora
+      - key: JARVIS_QWEN_MAX_OUTPUT_TOKENS
+        value: "384"
       - key: JARVIS_AI_BASE_URL
         value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: JARVIS_AI_MODEL
@@ -23,8 +33,10 @@ services:
         value: "true"
       - key: JARVIS_AI_PLANNER_ENABLED
         value: "true"
+      - key: JARVIS_AI_REQUEST_TIMEOUT_MS
+        value: "45000"
       - key: JARVIS_AI_RETRY_ATTEMPTS
-        value: "2"
+        value: "1"
       - key: JARVIS_GEMINI_API_KEY_1
         sync: false
       - key: JARVIS_GEMINI_API_KEY_2
