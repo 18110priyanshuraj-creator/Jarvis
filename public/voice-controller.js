@@ -1,5 +1,14 @@
 const SUPPORTED_LANGUAGES = new Set(["hi-IN", "en-IN"]);
 
+// SpeechSynthesisVoice has no reliable gender field. Prefer an installed voice
+// whose visible name clearly identifies it as masculine, within the same
+// language group; otherwise retain the browser's normal local/default order.
+const MASCULINE_VOICE_NAME_HINT = /\b(?:male|daniel|george|david|mark|james|adam|liam|eric|michael|ryan|john|joe|alan|thorsten|onyx)\b/i;
+
+function hasMasculineVoiceHint(voice) {
+  return MASCULINE_VOICE_NAME_HINT.test(String(voice?.name || "") + " " + String(voice?.voiceURI || ""));
+}
+
 function normalizeLanguage(value, fallback = "hi-IN") {
   const raw = typeof value === "string" ? value.trim() : "";
   return SUPPORTED_LANGUAGES.has(raw) ? raw : fallback;
@@ -64,8 +73,8 @@ export function createVoiceController(options = {}) {
   let language = "hi-IN";
   let generation = 0;
   let selectedVoiceURI = "";
-  let speechRate = boundedNumber(options.rate, 1, 0.75, 1.25);
-  let speechPitch = boundedNumber(options.pitch, 1, 0.8, 1.2);
+  let speechRate = boundedNumber(options.rate, 0.94, 0.75, 1.25);
+  let speechPitch = boundedNumber(options.pitch, 0.88, 0.8, 1.2);
   let speechVolume = boundedNumber(options.volume, 1, 0, 1);
   let destroyed = false;
 
@@ -107,6 +116,7 @@ export function createVoiceController(options = {}) {
       .sort((left, right) =>
         Number(right.lang.toLowerCase() === requested.toLowerCase()) -
           Number(left.lang.toLowerCase() === requested.toLowerCase()) ||
+        Number(hasMasculineVoiceHint(right)) - Number(hasMasculineVoiceHint(left)) ||
         Number(right.localService) - Number(left.localService) ||
         Number(right.default) - Number(left.default) ||
         left.name.localeCompare(right.name)

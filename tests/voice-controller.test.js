@@ -216,6 +216,38 @@ test("uses a language-matched local voice and applies speech rate and pitch", ()
   assert.equal(utterance.pitch, 0.95);
 });
 
+test("prefers clearly masculine-named voices after matching the requested language", () => {
+  const voices = [
+    { voiceURI: "en-local-default", name: "English India", lang: "en-IN", localService: true, default: true },
+    { voiceURI: "en-male", name: "Daniel English India", lang: "en-IN", localService: false, default: false },
+    { voiceURI: "hi-male", name: "Ravi Hindi", lang: "hi-IN", localService: true, default: false }
+  ];
+  const speechSynthesis = {
+    ...makeSpeechHarness(),
+    getVoices: () => voices,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const { controller } = makeController({ speechSynthesis });
+
+  assert.equal(controller.getVoiceOptions("en-IN")[0].voiceURI, "en-male");
+  assert.equal(controller.getVoiceOptions("hi-IN")[0].voiceURI, "hi-male");
+});
+
+test("uses JARVIS narrator rate and pitch defaults while allowing overrides", () => {
+  const defaultHarness = makeController();
+  defaultHarness.controller.speak("A narrator test.", "en-IN");
+  const defaultUtterance = defaultHarness.speechSynthesis.spoken.at(-1);
+  assert.equal(defaultUtterance.rate, 0.94);
+  assert.equal(defaultUtterance.pitch, 0.88);
+
+  const customHarness = makeController({ rate: 1.08, pitch: 1.02 });
+  customHarness.controller.speak("A custom voice test.", "en-IN");
+  const customUtterance = customHarness.speechSynthesis.spoken.at(-1);
+  assert.equal(customUtterance.rate, 1.08);
+  assert.equal(customUtterance.pitch, 1.02);
+});
+
 test("plays a long reply sequentially and returns to idle only after the last chunk", () => {
   const speechSynthesis = makeSpeechHarness();
   const controller = createVoiceController({
