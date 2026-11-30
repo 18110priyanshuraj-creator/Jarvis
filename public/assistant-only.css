@@ -438,13 +438,13 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (orientation: landscape) and (max-height: 560px) {
   .orbital-experience {
     grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, .7fr) auto;
     padding-top: max(38px, env(safe-area-inset-top));
   }
-  .orbital-stage { grid-column: 1; grid-row: 1 / span 2; width: min(56vh, 390px); }
+  .orbital-stage { grid-column: 1; grid-row: 1 / span 3; width: min(56vh, 390px); }
   .orbital-status-wrap { grid-column: 2; grid-row: 1; align-self: end; }
-  .orbital-messages { grid-column: 2; grid-row: 1; align-self: stretch; }
-  .orbital-composer { grid-column: 2; grid-row: 2; }
+  .orbital-messages { grid-column: 2; grid-row: 2; align-self: stretch; }
+  .orbital-composer { grid-column: 2; grid-row: 3; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
