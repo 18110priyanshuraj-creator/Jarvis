@@ -113,10 +113,30 @@ test("tool-calling requests route through Gemini while the Colab Qwen endpoint i
       };
     });
     assert.equal(result.provider, "google-gemini");
-    assert.equal(result.routedForTools, true);
+    assert.equal(result.routedForCompatibility, true);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
     assert.equal(calls[0].body.tools[0].function.name, "search_knowledge");
+  });
+});
+
+test("structured JSON and image requests use Gemini until the Qwen endpoint supports those formats", async () => {
+  await withEnv(base, async () => {
+    const seen = [];
+    await createChatCompletion([{ role: "user", content: "Return structured output." }], { responseFormat: { type: "json_object" } }, async (url, options) => {
+      seen.push(url);
+      return ok('{"ok":true}');
+    });
+    const image = "data:image/jpeg;base64," + "A".repeat(64);
+    await createChatCompletion([{ role: "user", content: [
+      { type: "text", text: "Describe this frame." },
+      { type: "image_url", image_url: { url: image, detail: "low" } }
+    ] }], {}, async (url) => {
+      seen.push(url);
+      return ok("A scene.");
+    });
+    assert.equal(seen.length, 2);
+    assert.ok(seen.every(url => url.startsWith("https://generativelanguage.googleapis.com/")));
   });
 });
 
