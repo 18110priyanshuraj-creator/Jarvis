@@ -79,6 +79,36 @@ test("Qwen success is used without calling Gemini", async () => {
   });
 });
 
+test("tool-calling requests route through Gemini while the Colab Qwen endpoint is text-only", async () => {
+  await withEnv(base, async () => {
+    const calls = [];
+    const tools = [{
+      type: "function",
+      function: {
+        name: "search_knowledge",
+        description: "Search saved knowledge.",
+        parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }
+      }
+    }];
+    const result = await createChatCompletion([{ role: "user", content: "Search my knowledge library." }], { tools }, async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: {
+          content: "",
+          tool_calls: [{ id: "call_1", type: "function", function: { name: "search_knowledge", arguments: JSON.stringify({ query: "editing" }) } }]
+        } }] })
+      };
+    });
+    assert.equal(result.provider, "google-gemini");
+    assert.equal(result.routedForTools, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(calls[0].body.tools[0].function.name, "search_knowledge");
+  });
+});
+
 test("Gemini automatically takes over when Qwen returns a temporary server error", async () => {
   await withEnv(base, async () => {
     const calls = [];
