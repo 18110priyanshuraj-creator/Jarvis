@@ -89,6 +89,9 @@ function readConfiguration(provider = "default") {
   return {
     baseUrl, apiKeys, model, runtime, geminiProvider, modelValid, baseUrlValid, configured, enabled,
     requestTimeoutMs, retryAttempts,
+    maxOutputTokens: selectedProvider === "qwen"
+      ? boundedInteger(process.env.JARVIS_QWEN_MAX_OUTPUT_TOKENS, 384, 64, 2048)
+      : null,
     conversationEnabled: configured && enabled && process.env.JARVIS_AI_CHAT_ENABLED === "true",
     plannerEnabled: configured && enabled && process.env.JARVIS_AI_PLANNER_ENABLED === "true"
   };
@@ -286,7 +289,9 @@ async function createChatCompletionWithConfig(messages, options = {}, fetchImpl 
     model: config.model,
     messages: safeMessages,
     temperature: Number.isFinite(options.temperature) ? Math.min(1, Math.max(0, options.temperature)) : 0.2,
-    max_tokens: Number.isInteger(options.maxTokens) ? Math.min(4000, Math.max(64, options.maxTokens)) : 1200,
+    max_tokens: Number.isInteger(options.maxTokens)
+      ? Math.min(config.maxOutputTokens || 4000, Math.max(64, options.maxTokens))
+      : Math.min(config.maxOutputTokens || 1200, 1200),
     stream: false
   };
   if (options.responseFormat?.type === "json_object") requestBody.response_format = { type: "json_object" };
