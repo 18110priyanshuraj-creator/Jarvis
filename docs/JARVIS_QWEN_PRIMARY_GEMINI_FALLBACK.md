@@ -6,7 +6,7 @@ When `JARVIS_AI_PRIMARY_PROVIDER=qwen`:
 
 1. Normal JARVIS AI completions are sent to the Qwen + JARVIS LoRA OpenAI-compatible endpoint.
 2. If Qwen cannot be reached, times out, returns a temporary service error, rejects its endpoint credential (401/403), or returns an unusable completion, JARVIS tries Gemini.
-3. Existing tool-calling conversations (including the bounded server-owned editing/workspace tools) are routed to Gemini because the current Colab Qwen inference API is text-only and rejects function schemas. This avoids breaking existing tools; Qwen tool calling can be enabled later after the inference server and model are tested for the exact tool-call protocol.
+3. Existing tool-calling conversations (including the bounded server-owned editing/workspace tools), structured JSON-mode requests, and image/multimodal requests are routed to Gemini because the current Colab Qwen inference API accepts text-only messages and rejects function schemas, JSON response format, and image payloads. This preserves existing tools and multimodal features; Qwen support can be enabled later after the inference server and model pass tests for those exact protocols.
 4. Invalid caller input is not retried against another provider.
 5. Gemini continues to use the existing `JARVIS_AI_BASE_URL`, `JARVIS_AI_MODEL`, and `JARVIS_GEMINI_API_KEY_1..7` configuration. Existing Gemini deployments remain compatible when the primary-provider setting is absent or set to `legacy`.
 
