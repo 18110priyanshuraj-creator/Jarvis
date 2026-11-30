@@ -38,13 +38,24 @@ function readGeminiApiKeys() {
   );
 }
 
-function readConfiguration() {
-  const rawBaseUrl = String(process.env.JARVIS_AI_BASE_URL || "").trim();
-  const model = String(process.env.JARVIS_AI_MODEL || "").trim();
-  const runtime = String(process.env.JARVIS_AI_RUNTIME || "external").trim().toLowerCase() === "self-hosted"
+function readConfiguration(provider = "default") {
+  const legacyBaseUrl = String(process.env.JARVIS_AI_BASE_URL || "").trim();
+  const legacyIsGemini = isGeminiEndpoint(legacyBaseUrl);
+  const selectedProvider = provider === "qwen" || provider === "gemini" ? provider : "default";
+  const rawBaseUrl = selectedProvider === "qwen"
+    ? String(process.env.JARVIS_QWEN_BASE_URL || "").trim()
+    : selectedProvider === "gemini"
+      ? String(process.env.JARVIS_GEMINI_BASE_URL || (legacyIsGemini ? legacyBaseUrl : "https://generativelanguage.googleapis.com/v1beta/openai")).trim()
+      : legacyBaseUrl;
+  const model = selectedProvider === "qwen"
+    ? String(process.env.JARVIS_QWEN_MODEL || "jarvis-qwen-1.5b-lora").trim()
+    : selectedProvider === "gemini"
+      ? String(process.env.JARVIS_GEMINI_MODEL || (legacyIsGemini ? process.env.JARVIS_AI_MODEL : "") || "gemini-3.8-flash").trim()
+      : String(process.env.JARVIS_AI_MODEL || "").trim();
+  const runtime = selectedProvider === "qwen" || String(process.env.JARVIS_AI_RUNTIME || "external").trim().toLowerCase() === "self-hosted"
     ? "self-hosted" : "external";
   const nodeEnv = String(process.env.NODE_ENV || "development").trim();
-  const geminiProvider = isGeminiEndpoint(rawBaseUrl);
+  const geminiProvider = selectedProvider === "gemini" || (selectedProvider === "default" && isGeminiEndpoint(rawBaseUrl));
   let baseUrl = null;
   let baseUrlValid = false;
   let loopback = false;
@@ -65,9 +76,11 @@ function readConfiguration() {
     }
   }
   const modelValid = MODEL_PATTERN.test(model);
-  const apiKeys = geminiProvider
-    ? readGeminiApiKeys()
-    : [String(process.env.JARVIS_AI_API_KEY || "").trim()].filter(Boolean);
+  const apiKeys = selectedProvider === "qwen"
+    ? [String(process.env.JARVIS_QWEN_API_KEY || "").trim()].filter(Boolean)
+    : geminiProvider
+      ? readGeminiApiKeys()
+      : [String(process.env.JARVIS_AI_API_KEY || "").trim()].filter(Boolean);
   const keyRequirementMet = loopback && nodeEnv !== "production" ? true : apiKeys.length > 0;
   const configured = baseUrlValid && modelValid && keyRequirementMet;
   const enabled = process.env.JARVIS_AI_ENABLED === "true";
@@ -81,22 +94,35 @@ function readConfiguration() {
   };
 }
 
+function selectedPrimaryProvider() {
+  const value = String(process.env.JARVIS_AI_PRIMARY_PROVIDER || "legacy").trim().toLowerCase();
+  return value === "qwen" ? "qwen" : value === "gemini" ? "gemini" : "default";
+}
+
 export function getAIProviderStatus() {
-  const config = readConfiguration();
+  const primaryName = selectedPrimaryProvider();
+  const config = readConfiguration(primaryName);
+  const fallback = primaryName === "qwen" ? readConfiguration("gemini") : null;
+  const enabled = process.env.JARVIS_AI_ENABLED === "true";
+  const chatEnabled = process.env.JARVIS_AI_CHAT_ENABLED === "true";
+  const plannerEnabled = process.env.JARVIS_AI_PLANNER_ENABLED === "true";
+  const primaryReady = config.configured && enabled;
+  const fallbackReady = Boolean(fallback?.configured && enabled);
   return {
-    provider: config.geminiProvider
-      ? "google-gemini"
-      : (config.runtime === "self-hosted" ? "jarvis-self-hosted" : "openai-compatible"),
+    provider: primaryName === "qwen" ? "jarvis-qwen" : config.geminiProvider ? "google-gemini" : (config.runtime === "self-hosted" ? "jarvis-self-hosted" : "openai-compatible"),
+    primaryProvider: primaryName === "qwen" ? "qwen" : primaryName === "gemini" ? "gemini" : "configured",
     runtime: config.runtime,
-    configured: config.configured,
+    configured: primaryReady || fallbackReady,
     baseUrlConfigured: config.baseUrlValid,
     modelValid: config.modelValid,
     model: config.configured ? config.model : "not-configured",
-    enabled: config.enabled,
-    conversationEnabled: config.conversationEnabled,
-    plannerEnabled: config.plannerEnabled,
+    enabled,
+    conversationEnabled: (primaryReady || fallbackReady) && chatEnabled,
+    plannerEnabled: (primaryReady || fallbackReady) && plannerEnabled,
+    fallbackProvider: fallbackReady ? "google-gemini" : "not-configured",
+    fallbackConfigured: fallbackReady,
     keyCount: config.apiKeys.length,
-    failoverEnabled: config.apiKeys.length > 1,
+    failoverEnabled: primaryName === "qwen" ? fallbackReady : config.apiKeys.length > 1,
     requestTimeoutMs: config.requestTimeoutMs,
     retryAttempts: config.retryAttempts
   };
@@ -246,8 +272,7 @@ function sleep(ms) {
  * Gemini deployments may provide up to seven independent API keys. Credentials,
  * provider URL, model, headers and tool definitions are never caller-controlled.
  */
-export async function createChatCompletion(messages, options = {}, fetchImpl = globalThis.fetch) {
-  const config = readConfiguration();
+async function createChatCompletionWithConfig(messages, options = {}, fetchImpl = globalThis.fetch, config = readConfiguration()) {
   if (!config.configured || !config.enabled) {
     throw providerError("The independent AI provider is not configured or enabled on the server.", "AI_NOT_CONFIGURED");
   }
@@ -335,4 +360,45 @@ export async function createChatCompletion(messages, options = {}, fetchImpl = g
     if (networkFailure && rotateKeys && attempt + 1 >= maxAttempts) break;
   }
   throw lastError || providerError("The AI provider request failed.", "AI_PROVIDER_ERROR");
+}
+
+
+function canFailOverToGemini(error) {
+  return [
+    "AI_PROVIDER_TIMEOUT",
+    "AI_PROVIDER_NETWORK_ERROR",
+    "AI_PROVIDER_TEMPORARY_ERROR",
+    "AI_PROVIDER_ERROR",
+    "AI_PROVIDER_EMPTY_RESPONSE",
+    "AI_PROVIDER_INVALID_RESPONSE"
+  ].includes(error?.code);
+}
+
+/**
+ * Qwen is the preferred JARVIS brain when JARVIS_AI_PRIMARY_PROVIDER=qwen.
+ * Gemini is attempted only after an operational Qwen failure; malformed user
+ * requests and invalid provider configuration are not silently masked.
+ */
+export async function createChatCompletion(messages, options = {}, fetchImpl = globalThis.fetch) {
+  const primaryName = selectedPrimaryProvider();
+  if (primaryName !== "qwen") {
+    return createChatCompletionWithConfig(messages, options, fetchImpl, readConfiguration(primaryName));
+  }
+
+  const primary = readConfiguration("qwen");
+  const fallback = readConfiguration("gemini");
+  if (!primary.configured) {
+    if (fallback.configured && fallback.enabled) {
+      return createChatCompletionWithConfig(messages, options, fetchImpl, fallback);
+    }
+    throw providerError("Neither the Qwen primary endpoint nor Gemini fallback is configured.", "AI_NOT_CONFIGURED");
+  }
+
+  try {
+    return await createChatCompletionWithConfig(messages, options, fetchImpl, primary);
+  } catch (error) {
+    if (!canFailOverToGemini(error) || !fallback.configured || !fallback.enabled) throw error;
+    const result = await createChatCompletionWithConfig(messages, options, fetchImpl, fallback);
+    return { ...result, fallbackUsed: true, primaryProvider: "jarvis-qwen" };
+  }
 }
