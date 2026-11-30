@@ -64,6 +64,17 @@ test("Qwen is reported as primary and Gemini as configured fallback without expo
   });
 });
 
+test("Qwen requests are clamped to the inference server output-token limit", async () => {
+  await withEnv(base, async () => {
+    let body;
+    await createChatCompletion([{ role: "user", content: "Write a detailed answer." }], { maxTokens: 1200 }, async (_url, options) => {
+      body = JSON.parse(options.body);
+      return ok("Bounded output.");
+    });
+    assert.equal(body.max_tokens, 384);
+  });
+});
+
 test("Qwen success is used without calling Gemini", async () => {
   await withEnv(base, async () => {
     const calls = [];
