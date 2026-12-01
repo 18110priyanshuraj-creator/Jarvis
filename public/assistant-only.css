@@ -454,3 +454,270 @@ button { -webkit-tap-highlight-color: transparent; }
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Midnight-blue orbital refresh — cache-busted by index.html. */
+:root {
+  --jarvis-ink: #03050b;
+  --jarvis-panel: rgba(8, 14, 29, .82);
+  --jarvis-gold: #e9c17d;
+  --jarvis-gold-soft: rgba(233, 193, 125, .22);
+  --jarvis-text: #eef3ff;
+  --jarvis-muted: #929fba;
+  --jarvis-line: rgba(112, 148, 211, .19);
+}
+html, body { background: #03050b; }
+#app-shell.hidden { display: none !important; }
+#app-shell:not(.hidden) {
+  display: block !important;
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(30, 62, 126, .24), transparent 46%),
+    radial-gradient(ellipse at 12% 8%, rgba(31, 54, 101, .16), transparent 38%),
+    linear-gradient(155deg, #050914 0%, #03050b 52%, #060914 100%);
+}
+.orbital-experience {
+  background:
+    radial-gradient(ellipse at 50% 37%, rgba(44, 83, 163, .22), transparent 43%),
+    radial-gradient(ellipse at 50% 82%, rgba(11, 29, 67, .18), transparent 46%),
+    linear-gradient(rgba(111, 145, 205, .025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(111, 145, 205, .025) 1px, transparent 1px);
+  background-size: auto, auto, 58px 58px, 58px 58px;
+}
+.orbital-experience::before {
+  background:
+    radial-gradient(ellipse at center 39%, transparent 0 23%, rgba(0, 0, 0, .14) 62%, rgba(0, 0, 0, .58) 100%),
+    radial-gradient(ellipse at 50% 40%, rgba(25, 56, 121, .16), transparent 58%),
+    linear-gradient(180deg, rgba(0,0,0,.18), transparent 28%, transparent 72%, rgba(0,0,0,.3));
+}
+.orbital-experience::after {
+  color: rgba(218, 228, 249, .9);
+  text-shadow: 0 0 22px rgba(95, 139, 223, .24), 0 0 32px rgba(233, 193, 125, .1);
+  letter-spacing: .42em;
+}
+.orbital-stage {
+  width: min(70vw, 47svh, 500px);
+  filter: drop-shadow(0 20px 52px rgba(8, 18, 42, .6));
+}
+.orbital-stage::before {
+  border-color: rgba(105, 146, 225, .28);
+  box-shadow:
+    0 0 0 14px rgba(91, 131, 207, .035),
+    0 0 0 34px rgba(91, 131, 207, .02),
+    inset 0 0 58px rgba(67, 113, 208, .11),
+    0 0 96px rgba(52, 92, 180, .2);
+}
+.orbital-stage::after { border-color: rgba(233, 193, 125, .24); }
+#orbital-canvas {
+  filter: saturate(1.2) drop-shadow(0 0 28px rgba(64, 112, 213, .27));
+}
+.orbital-state-dot {
+  background: #dfb976;
+  box-shadow: 0 0 13px rgba(233, 193, 125, .5);
+}
+.orbital-state-dot[data-state="listening"] {
+  background: #77a8ff;
+  box-shadow: 0 0 16px rgba(103, 155, 255, .95);
+}
+.orbital-state-dot[data-state="thinking"] {
+  background: #e9c17d;
+  box-shadow: 0 0 16px rgba(233, 193, 125, .65);
+}
+.orbital-state-dot[data-state="speaking"] {
+  background: #b4ccff;
+  box-shadow: 0 0 16px rgba(126, 169, 255, .88);
+}
+.orbital-status { color: #9caac7; }
+.orbital-messages .message-body {
+  border-color: rgba(115, 151, 221, .2);
+  color: #e8efff;
+  background: linear-gradient(145deg, rgba(14, 25, 51, .91), rgba(7, 11, 22, .88));
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(172, 198, 245, .035);
+}
+.orbital-messages .message.user .message-body {
+  color: #f0dfc0;
+  border-color: rgba(233, 193, 125, .26);
+  background: linear-gradient(145deg, rgba(66, 52, 33, .38), rgba(13, 19, 34, .9));
+}
+.orbital-messages .message-sources strong { color: #e4c184; }
+.orbital-messages .message-sources a {
+  color: #a9c6ff;
+  border-color: rgba(117, 156, 230, .26);
+}
+.orbital-messages .message.is-pending .message-body {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #b9c7e4;
+}
+.orbital-messages .message.is-pending .message-body::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #e9c17d;
+  box-shadow: 0 0 14px rgba(233, 193, 125, .8);
+  animation: jarvis-pending-pulse 1s ease-in-out infinite;
+}
+.orbital-composer {
+  border-color: rgba(113, 151, 222, .3);
+  background: linear-gradient(135deg, rgba(14, 23, 45, .91), rgba(5, 9, 19, .96));
+  box-shadow:
+    0 20px 58px rgba(0,0,0,.46),
+    inset 0 1px 0 rgba(185, 205, 244, .055),
+    0 0 42px rgba(54, 96, 182, .1);
+}
+.orbital-composer:focus-within {
+  border-color: rgba(133, 174, 255, .62);
+  box-shadow:
+    0 20px 60px rgba(0,0,0,.48),
+    0 0 0 3px rgba(110, 157, 247, .09),
+    0 0 38px rgba(67, 116, 218, .14);
+}
+.orbital-composer textarea { color: #f0f4ff; }
+.orbital-composer textarea::placeholder { color: #8e9bb7; }
+.orbital-send {
+  border-color: rgba(233, 193, 125, .5);
+  color: #fff8ec;
+  background: linear-gradient(145deg, #4774c4, #1b376d);
+  box-shadow: 0 5px 20px rgba(45, 82, 153, .38), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.orbital-send:hover:not(:disabled) {
+  box-shadow: 0 8px 24px rgba(54, 101, 193, .48), 0 0 18px rgba(233,193,125,.1);
+}
+.orbital-preferences {
+  display: block !important;
+  position: fixed;
+  z-index: 30;
+  top: max(13px, env(safe-area-inset-top));
+  right: clamp(12px, 3vw, 30px);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  color: #dce6ff;
+}
+.orbital-preferences summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid rgba(124, 159, 223, .26);
+  border-radius: 999px;
+  color: #d7e3ff;
+  background: rgba(9, 17, 35, .82);
+  box-shadow: 0 8px 26px rgba(0,0,0,.26);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .15em;
+  list-style: none;
+  cursor: pointer;
+}
+.orbital-preferences summary::-webkit-details-marker { display: none; }
+.orbital-preferences summary::before {
+  content: "◉";
+  margin-right: 8px;
+  color: #e9c17d;
+  font-size: 12px;
+}
+.orbital-preferences[open] {
+  width: min(330px, calc(100vw - 24px));
+  padding: 0;
+}
+.orbital-preferences[open] .orbital-preferences-controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 9px;
+  padding: 16px;
+  border: 1px solid rgba(124, 159, 223, .24);
+  border-radius: 18px;
+  background: rgba(7, 13, 27, .96);
+  box-shadow: 0 18px 58px rgba(0,0,0,.56);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+.orbital-preferences-controls label {
+  display: grid;
+  gap: 6px;
+  color: #b9c8e6;
+  font-size: 12px;
+  font-weight: 650;
+}
+.orbital-preferences-controls select {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid rgba(123, 157, 217, .24);
+  border-radius: 10px;
+  color: #eaf0ff;
+  background: #0a1225;
+}
+.orbital-preferences-controls .voice-speak-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.orbital-preferences-controls .voice-speak-toggle input { accent-color: #e9c17d; }
+.voice-control-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#voice-test-button, #stop-speech-button {
+  min-height: 38px;
+  border: 1px solid rgba(233, 193, 125, .34);
+  border-radius: 11px;
+  color: #f5e8d0;
+  background: linear-gradient(135deg, rgba(42, 69, 119, .9), rgba(17, 30, 57, .95));
+  font-weight: 700;
+  cursor: pointer;
+}
+#stop-speech-button:disabled { opacity: .45; cursor: not-allowed; }
+.voice-preferences-note {
+  margin: 10px 3px 0;
+  color: #8795b2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+#login-screen {
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(34, 66, 132, .24), transparent 43%),
+    #03050b;
+}
+.login-card {
+  border-color: rgba(119, 155, 223, .23);
+  background: rgba(7, 13, 27, .95);
+  box-shadow: 0 24px 90px rgba(0,0,0,.64), 0 0 58px rgba(52, 94, 179, .1);
+}
+.login-card h1 { color: #edf3ff; }
+.login-card .eyebrow { color: #d8b77b; }
+.login-card input {
+  color: #edf3ff;
+  background: #050a16;
+  border-color: rgba(119, 155, 223, .24);
+}
+.login-card input:focus {
+  border-color: rgba(140, 178, 250, .72);
+  box-shadow: 0 0 0 3px rgba(108, 155, 246, .1);
+}
+.login-card .primary {
+  color: #fff8eb;
+  background: linear-gradient(135deg, #4774c4, #1b376d);
+}
+@keyframes jarvis-pending-pulse {
+  0%, 100% { opacity: .4; transform: scale(.82); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+@media (max-width: 640px) {
+  .orbital-stage { width: min(76vw, 40svh, 390px); }
+  .orbital-preferences { right: 11px; }
+  .orbital-preferences[open] { width: min(320px, calc(100vw - 22px)); }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .orbital-stage { width: min(68vw, 44svh, 480px); }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .orbital-stage { width: min(58vh, 360px); }
+  .orbital-preferences { top: max(8px, env(safe-area-inset-top)); }
+}
