@@ -2190,6 +2190,80 @@ function scheduleVoiceRestart(delay = 700) {
   }, delay);
 }
 
+let johnAudioPlayer = null;
+let johnAudioObjectUrl = "";
+let johnPlaybackGeneration = 0;
+
+function stopJohnSpeech() {
+  johnPlaybackGeneration += 1;
+  if (johnAudioPlayer) {
+    johnAudioPlayer.pause();
+    johnAudioPlayer.removeAttribute("src");
+    johnAudioPlayer.load();
+    johnAudioPlayer = null;
+  }
+  if (johnAudioObjectUrl) {
+    URL.revokeObjectURL(johnAudioObjectUrl);
+    johnAudioObjectUrl = "";
+  }
+  const stopButton = $("#stop-speech-button");
+  if (stopButton) stopButton.disabled = true;
+}
+
+async function speakWithJohn(text) {
+  const cleanText = typeof text === "string" ? text.trim() : "";
+  if (!cleanText) return false;
+  stopJohnSpeech();
+  const generation = johnPlaybackGeneration;
+  const stopButton = $("#stop-speech-button");
+  try {
+    const response = await fetch("/api/voice/john", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cleanText.slice(0, 1200) })
+    });
+    if (!response.ok) {
+      let message = "John voice is temporarily unavailable.";
+      try { const payload = await response.json(); if (typeof payload.error === "string") message = payload.error; } catch {}
+      throw new Error(message);
+    }
+    const audioBlob = await response.blob();
+    if (generation !== johnPlaybackGeneration) return false;
+    johnAudioObjectUrl = URL.createObjectURL(audioBlob);
+    johnAudioPlayer = new Audio(johnAudioObjectUrl);
+    johnAudioPlayer.preload = "auto";
+    johnAudioPlayer.onended = () => {
+      if (generation !== johnPlaybackGeneration) return;
+      stopJohnSpeech();
+      setOrbitalStatus("idle", "Tap the orb to speak");
+      const footer = $(".orbital-footer span:first-child");
+      if (footer && !voiceModeActive) footer.textContent = "MICROPHONE OFF";
+      if (voiceModeActive) scheduleVoiceRestart(650);
+    };
+    johnAudioPlayer.onerror = () => {
+      if (generation !== johnPlaybackGeneration) return;
+      stopJohnSpeech();
+      setOrbitalStatus("idle", "Voice playback failed");
+      toast("JARVIS could not play the John voice audio.", true);
+    };
+    await johnAudioPlayer.play();
+    if (generation !== johnPlaybackGeneration) return false;
+    if (stopButton) stopButton.disabled = false;
+    setOrbitalStatus("speaking", "JARVIS · John voice");
+    const footer = $(".orbital-footer span:first-child");
+    if (footer) footer.textContent = "JARVIS SPEAKING · JOHN";
+    return true;
+  } catch (error) {
+    if (generation === johnPlaybackGeneration) {
+      stopJohnSpeech();
+      setOrbitalStatus("idle", "Voice unavailable");
+      toast(error?.message || "John voice could not be started.", true);
+    }
+    return false;
+  }
+}
+
 function stopHandsFreeMode() {
   voiceModeActive = false;
   awaitingAssistantReply = false;
@@ -2202,24 +2276,15 @@ function stopHandsFreeMode() {
   if (footer) footer.textContent = "MICROPHONE OFF";
 }
 
-function renderVoiceOptions(voices = voiceController.getVoiceOptions($("#voice-language")?.value || "hi-IN")) {
+function renderVoiceOptions() {
   const select = $("#voice-output-voice");
   if (!select) return;
-  const selectedURI = voiceController.getSelectedVoiceURI();
   select.replaceChildren();
-  const automatic = document.createElement("option");
-  automatic.value = "auto";
-  automatic.textContent = "Automatic · match reply language";
-  select.append(automatic);
-  for (const voice of voices) {
-    const option = document.createElement("option");
-    option.value = voice.voiceURI;
-    option.textContent = voice.name + " (" + voice.lang + ")" +
-      (voice.localService ? " · device" : "");
-    select.append(option);
-  }
-  select.value = selectedURI && voices.some(voice => voice.voiceURI === selectedURI)
-    ? selectedURI : "auto";
+  const john = document.createElement("option");
+  john.value = "piper-john";
+  john.textContent = "John · Deep male (Piper)";
+  john.selected = true;
+  select.append(john);
 }
 
 const voiceController = createVoiceController({
@@ -2296,13 +2361,7 @@ const voiceController = createVoiceController({
 voiceController.refreshVoices();
 renderVoiceOptions();
 
-$("#voice-output-voice").addEventListener("change", (event) => {
-  const ok = voiceController.setVoiceURI(event.currentTarget.value);
-  if (!ok) {
-    event.currentTarget.value = "auto";
-    toast("That voice is no longer available. Automatic voice matching is active.", true);
-  }
-});
+$("#voice-output-voice").addEventListener("change", () => toast("John is the active JARVIS neural voice."));
 
 $("#voice-output-rate").addEventListener("change", (event) => {
   voiceController.setSpeechRate(Number(event.currentTarget.value));
@@ -2318,8 +2377,7 @@ $("#voice-test-button").addEventListener("click", () => {
   const sample = language === "hi-IN"
     ? "नमस्ते। मैं JARVIS हूँ। मैं आपकी मदद के लिए तैयार हूँ।"
     : "JARVIS is online. I am ready for your next command.";
-  const started = voiceController.speak(sample, language);
-  if (!started) toast("Speech output is unavailable in this browser. Check the device text-to-speech settings.", true);
+  void speakWithJohn(language === "hi-IN" ? "JARVIS is online. I am ready to help you." : sample);
 });
 
 $("#menu-toggle").addEventListener("click", () => {
@@ -2358,6 +2416,7 @@ window.addEventListener("pagehide", () => {
 
 $("#stop-speech-button").addEventListener("click", () => {
   voiceController.stopSpeaking();
+  stopJohnSpeech();
 });
 
 $("#voice-language").addEventListener("change", (event) => {
@@ -2454,7 +2513,7 @@ $("#chat-form").addEventListener("submit", async (event) => {
         ? "hi-IN"
         : ($("#voice-language").value || "hi-IN");
       awaitingAssistantReply = false;
-      voiceController.speak(data.answer, replyLanguage);
+      void speakWithJohn(data.answer);
     }
     await refreshState();
   } catch (error) {
