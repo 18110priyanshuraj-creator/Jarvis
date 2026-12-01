@@ -1,4 +1,4 @@
-import { createVoiceController } from "./voice-controller.js";
+import { createVoiceController } from "./voice-controller.js?v=20261201-male-voice-v1";
 import { createOrbitalVisual } from "./orbital-visual.js?v=20261201-midnight-blue-v2";
 import { createMediaWorkspace } from "./media-workspace.js";
 import { createCreatorStudio } from "./creator-studio.js";
@@ -2227,7 +2227,7 @@ const voiceController = createVoiceController({
   speechSynthesis: window.speechSynthesis,
   createUtterance: (text) => new SpeechSynthesisUtterance(text),
   maxChunkChars: 220,
-  rate: 0.92,
+  rate: 0.90,
   pitch: 0.86,
   onVoicesChanged: (voices) => renderVoiceOptions(voices),
   onStateChange: (voiceState) => {

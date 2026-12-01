@@ -153,6 +153,37 @@ test("new speech replaces old speech and stale callbacks cannot reset its state"
   assert.equal(second.lang, "hi-IN");
 });
 
+test("automatic voice selection prefers installed male Hindi voices", () => {
+  const speechSynthesis = makeSpeechHarness();
+  const femaleVoice = {
+    voiceURI: "google-hi-female",
+    name: "Google Hindi Female",
+    lang: "hi-IN",
+    localService: true,
+    default: true
+  };
+  const maleVoice = {
+    voiceURI: "piper-pratham",
+    name: "Pratham",
+    lang: "hi-IN",
+    localService: true,
+    default: false
+  };
+  speechSynthesis.getVoices = () => [femaleVoice, maleVoice];
+
+  const controller = createVoiceController({
+    SpeechRecognitionCtor: null,
+    speechSynthesis,
+    createUtterance: (text) => ({ text })
+  });
+
+  const options = controller.getVoiceOptions("hi-IN");
+  assert.equal(options[0].voiceURI, maleVoice.voiceURI);
+
+  assert.equal(controller.speak("नमस्ते", "hi-IN"), true);
+  assert.equal(speechSynthesis.spoken.at(-1).voice.voiceURI, maleVoice.voiceURI);
+});
+
 test("voice language accepts only Hindi and English India", () => {
   const { controller } = makeController();
 
