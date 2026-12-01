@@ -65,9 +65,9 @@ export function createOrbitalVisual(canvas) {
     context.globalCompositeOperation = "lighter";
 
     const aura = context.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.85);
-    aura.addColorStop(0, "rgba(255, 180, 70, " + (0.18 * energy) + ")");
-    aura.addColorStop(0.28, "rgba(234, 103, 19, " + (0.10 * energy) + ")");
-    aura.addColorStop(0.72, "rgba(123, 50, 8, 0.025)");
+    aura.addColorStop(0, "rgba(66, 112, 210, " + (0.2 * energy) + ")");
+    aura.addColorStop(0.28, "rgba(35, 73, 153, " + (0.13 * energy) + ")");
+    aura.addColorStop(0.72, "rgba(14, 30, 72, 0.045)");
     aura.addColorStop(1, "rgba(0,0,0,0)");
     context.fillStyle = aura;
     context.beginPath();
@@ -105,9 +105,10 @@ export function createOrbitalVisual(canvas) {
       const py = cy + point.y * radius * pulse * breathe;
       const alpha = (0.18 + (z + 1) * 0.25) * energy;
       const size = point.size * perspective;
-      const green = Math.round(112 + 108 * Math.max(0, z));
-      const blue = Math.round(34 + 58 * Math.max(0, z));
-      context.fillStyle = "rgba(255, " + green + ", " + blue + ", " + Math.min(0.9, alpha) + ")";
+      const red = Math.round(28 + 34 * Math.max(0, z));
+      const green = Math.round(58 + 88 * Math.max(0, z));
+      const blue = Math.round(126 + 112 * Math.max(0, z));
+      context.fillStyle = "rgba(" + red + ", " + green + ", " + blue + ", " + Math.min(0.92, alpha) + ")";
       context.beginPath();
       context.arc(px, py, size, 0, TAU);
       context.fill();
