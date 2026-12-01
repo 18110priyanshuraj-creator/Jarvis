@@ -1,5 +1,5 @@
 import { createVoiceController } from "./voice-controller.js";
-import { createOrbitalVisual } from "./orbital-visual.js";
+import { createOrbitalVisual } from "./orbital-visual.js?v=20261201-midnight-blue-v2";
 import { createMediaWorkspace } from "./media-workspace.js";
 import { createCreatorStudio } from "./creator-studio.js";
 import { createCreatorCampaignStudio } from "./creator-campaign.js";
@@ -2227,8 +2227,8 @@ const voiceController = createVoiceController({
   speechSynthesis: window.speechSynthesis,
   createUtterance: (text) => new SpeechSynthesisUtterance(text),
   maxChunkChars: 220,
-  rate: 0.94,
-  pitch: 0.88,
+  rate: 0.92,
+  pitch: 0.86,
   onVoicesChanged: (voices) => renderVoiceOptions(voices),
   onStateChange: (voiceState) => {
     const status = $("#voice-status");
@@ -2306,6 +2306,20 @@ $("#voice-output-voice").addEventListener("change", (event) => {
 
 $("#voice-output-rate").addEventListener("change", (event) => {
   voiceController.setSpeechRate(Number(event.currentTarget.value));
+});
+
+$("#voice-output-pitch").addEventListener("change", (event) => {
+  voiceController.setSpeechPitch(Number(event.currentTarget.value));
+});
+
+$("#voice-test-button").addEventListener("click", () => {
+  if (voiceModeActive) stopHandsFreeMode();
+  const language = $("#voice-language").value || "en-IN";
+  const sample = language === "hi-IN"
+    ? "नमस्ते। मैं JARVIS हूँ। मैं आपकी मदद के लिए तैयार हूँ।"
+    : "JARVIS is online. I am ready for your next command.";
+  const started = voiceController.speak(sample, language);
+  if (!started) toast("Speech output is unavailable in this browser. Check the device text-to-speech settings.", true);
 });
 
 $("#menu-toggle").addEventListener("click", () => {
@@ -2394,7 +2408,7 @@ $("#chat-form").addEventListener("submit", async (event) => {
   state.chats.push({ id: tempId, role: "user", content: message, createdAt: new Date().toISOString() });
   renderChats();
   const waiting = document.createElement("article");
-  waiting.className = "message assistant";
+  waiting.className = "message assistant is-pending";
   const mark = document.createElement("div");
   mark.className = "message-mark";
   mark.textContent = "J";

@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/media-workspace.css">
   <link rel="stylesheet" href="/creator-studio.css">
-  <link rel="stylesheet" href="/assistant-only.css?v=20261130-premium1">
-  <script type="module" src="/app.js?v=20261127-authfix2"></script>
+  <link rel="stylesheet" href="/assistant-only.css?v=20261201-midnight-blue-v2">
+  <script type="module" src="/app.js?v=20261201-midnight-blue-v2"></script>
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -112,7 +112,7 @@
             <span>Ask naturally · Enter to send</span>
           </div>
           <details class="orbital-preferences">
-            <summary>Voice settings</summary>
+            <summary>VOICE OPTIONS</summary>
             <div class="orbital-preferences-controls">
               <label for="voice-language">Voice language
                 <select id="voice-language">
@@ -127,18 +127,28 @@
               </label>
               <label for="voice-output-rate">Speaking speed
                 <select id="voice-output-rate">
-                  <option value="0.9">Slower</option>
-                  <option value="1" selected>Normal</option>
-                  <option value="1.1">Faster</option>
+                  <option value="0.92" selected>Calm · 0.92</option>
+                  <option value="1">Normal</option>
+                  <option value="1.08">Faster</option>
+                </select>
+              </label>
+              <label for="voice-output-pitch">Voice pitch
+                <select id="voice-output-pitch">
+                  <option value="0.86" selected>Lower</option>
+                  <option value="0.94">Natural</option>
+                  <option value="1">Standard</option>
                 </select>
               </label>
               <label class="voice-speak-toggle" for="speak-toggle">
                 <input id="speak-toggle" type="checkbox" checked>
                 Speak replies aloud
               </label>
-              <button type="button" id="stop-speech-button" disabled>Stop speaking</button>
+              <div class="voice-control-actions">
+                <button type="button" id="voice-test-button">Test selected voice</button>
+                <button type="button" id="stop-speech-button" disabled>Stop speaking</button>
+              </div>
             </div>
-            <p class="voice-preferences-note">JARVIS prefers an installed voice with a clearly masculine name when one is available for the selected language. It uses a slower, slightly lower-pitched narrator delivery; the actual voice still depends on your browser and device.</p>
+            <p class="voice-preferences-note">Voice options come from the speech engine installed on your Android device or browser. Choose a voice and tap Test selected voice. JARVIS does not currently bundle a separate neural voice model, so the available sound depends on your device.</p>
           </details>
         </div>
       </section>
