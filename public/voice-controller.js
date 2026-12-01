@@ -1,9 +1,10 @@
 const SUPPORTED_LANGUAGES = new Set(["hi-IN", "en-IN"]);
 
-// SpeechSynthesisVoice has no reliable gender field. Prefer an installed voice
-// whose visible name clearly identifies it as masculine, within the same
-// language group; otherwise retain the browser's normal local/default order.
-const MASCULINE_VOICE_NAME_HINT = /\b(?:male|daniel|george|david|mark|james|adam|liam|eric|michael|ryan|john|joe|alan|thorsten|onyx)\b/i;
+// SpeechSynthesisVoice has no standard gender field. These names are known male
+// voice/model labels. Rank them first so the automatic choice does not default
+// to a female voice just because it is the device's default. The user can still
+// choose any installed voice explicitly in JARVIS voice settings.
+const MASCULINE_VOICE_NAME_HINT = /\b(?:male|daniel|george|david|mark|james|adam|liam|eric|michael|ryan|john|joe|alan|thorsten|onyx|rohan|pratham|madhur|kusal|mike|bryce|alnilam|charon|enceladus|fenrir|iapetus|orus|puck|rasalgethi|sadachbia|sadaltager|schedar|umbriel|zubenelgenubi|neural2-b|neural2-c|standard-b|standard-c|standard-f|wavenet-b|wavenet-c|wavenet-f)\b/i;
 
 function hasMasculineVoiceHint(voice) {
   return MASCULINE_VOICE_NAME_HINT.test(String(voice?.name || "") + " " + String(voice?.voiceURI || ""));
@@ -114,9 +115,10 @@ export function createVoiceController(options = {}) {
         default: voice.default === true
       }))
       .sort((left, right) =>
+        // Male voice preference comes first; locale match is the next tie-breaker.
+        Number(hasMasculineVoiceHint(right)) - Number(hasMasculineVoiceHint(left)) ||
         Number(right.lang.toLowerCase() === requested.toLowerCase()) -
           Number(left.lang.toLowerCase() === requested.toLowerCase()) ||
-        Number(hasMasculineVoiceHint(right)) - Number(hasMasculineVoiceHint(left)) ||
         Number(right.localService) - Number(left.localService) ||
         Number(right.default) - Number(left.default) ||
         left.name.localeCompare(right.name)
