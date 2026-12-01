@@ -10,6 +10,7 @@ import { isLocalFirstAssistantRequest, runLocalBrain, searchLocalKnowledge } fro
 import { getIntelligenceStatus, resolveOfflineAssistantTurn } from "./services/intelligence-engine.js";
 import { classifyIntent } from "./services/nlu.js";
 import { fileURLToPath } from "node:url";
+import { synthesizeJohnSpeech, getJohnVoiceStatus } from "./services/piper-voice.js";
 import { createDevicesRouter } from "./routes/devices.js";
 import { createRuntimeStore } from "./services/runtime-store.js";
 import { createAgentPlan, createLocalAgentPlan } from "./services/agent-planner.js";
@@ -165,6 +166,13 @@ const integrationTestLimiter = rateLimit({
   message: { error: "Integration test limit reached. Please try again later." }
 });
 
+const piperVoiceLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Voice generation is temporarily rate limited. Please wait a moment." }
+});
 const diagnosticsLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 12,
@@ -916,6 +924,28 @@ async function generateAssistantAnswer(message, history = [], memories = store.m
     liveWebChecked: false
   };
 }
+
+app.post("/api/voice/john", requireAuth, piperVoiceLimiter, async (req, res) => {
+  const text = req.body?.text;
+  if (typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "Please provide text to speak." });
+  if (text.length > 1200) return res.status(413).json({ error: "Voice text must be 1,200 characters or fewer." });
+  try {
+    const audio = await synthesizeJohnSpeech(text, path.join(DATA_DIR, "voice-models"));
+    res.setHeader("Content-Type", "audio/wav");
+    res.setHeader("Content-Length", String(audio.length));
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-JARVIS-Voice", "piper-john-en-us");
+    return res.status(200).send(audio);
+  } catch (error) {
+    const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 503;
+    console.error("[voice] John synthesis failed:", error?.name || "Error");
+    return res.status(statusCode).json({ error: statusCode === 400 ? error.message : "John voice is temporarily unavailable. Please try again shortly." });
+  }
+});
+
+app.get("/api/voice/status", requireAuth, (_req, res) => {
+  res.json({ voice: getJohnVoiceStatus() });
+});
 
 app.get("/api/health", (_req, res) => {
   const aiRuntime = getAIProviderStatus();
