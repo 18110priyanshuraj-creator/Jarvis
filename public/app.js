@@ -2304,7 +2304,23 @@ $("#voice-output-voice").addEventListener("change", (event) => {
   }
 });
 
-$1
+$("#voice-output-rate").addEventListener("change", (event) => {
+  voiceController.setSpeechRate(Number(event.currentTarget.value));
+});
+
+$("#voice-output-pitch").addEventListener("change", (event) => {
+  voiceController.setSpeechPitch(Number(event.currentTarget.value));
+});
+
+$("#voice-test-button").addEventListener("click", () => {
+  if (voiceModeActive) stopHandsFreeMode();
+  const language = $("#voice-language").value || "en-IN";
+  const sample = language === "hi-IN"
+    ? "नमस्ते। मैं JARVIS हूँ। मैं आपकी मदद के लिए तैयार हूँ।"
+    : "JARVIS is online. I am ready for your next command.";
+  const started = voiceController.speak(sample, language);
+  if (!started) toast("Speech output is unavailable in this browser. Check the device text-to-speech settings.", true);
+});
 
 $("#menu-toggle").addEventListener("click", () => {
   const open = $("#app-shell").classList.toggle("menu-open");
