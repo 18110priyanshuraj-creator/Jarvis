@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { assertFinalPdfQa, assertSafeSvg, validateExtractedQuestions } from "./validation.js";
 
 const FIDELITY_THRESHOLD = 0.9;
@@ -96,16 +97,62 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
 
   async function finalizeDocument({ documentId, signal } = {}) {
     assertAbort(signal);
+    await queue.assertDocumentReady(documentId);
     const assembled = await adapters.pdf.assembleDocument({ documentId, signal });
-    if (!assembled || assembled.whiteBackground !== true || !(assembled.bytes instanceof Uint8Array)) throw Object.assign(new Error("PDF assembler must return private PDF bytes on a white background."), { code: "PDF_ASSEMBLY_INVALID" });
+    if (!assembled || assembled.whiteBackground !== true || !(assembled.bytes instanceof Uint8Array)) {
+      throw Object.assign(new Error("PDF assembler must return PDF bytes on a white background."), { code: "PDF_ASSEMBLY_INVALID" });
+    }
+    const computedSha256 = crypto.createHash("sha256").update(assembled.bytes).digest("hex");
     const qa = await adapters.pdf.visualQaDocument({ documentId, pdf: assembled, signal });
     assertFinalPdfQa(qa);
     assertAbort(signal);
-    const stored = await adapters.drive.savePrivateArtifact({ documentId, pdf: assembled, qa, signal });
-    if (stored?.private !== true || !stored?.fileId || !/^[a-f0-9]{64}$/i.test(stored?.sha256 || "")) throw Object.assign(new Error("Drive adapter did not return a private file ID and SHA-256."), { code: "DRIVE_SAVE_UNVERIFIED" });
-    const delivery = await adapters.telegram.sendPrivateDocument({ documentId, fileId: stored.fileId, sha256: stored.sha256, signal });
-    if (delivery?.private !== true || !delivery?.messageId) throw Object.assign(new Error("Telegram adapter did not confirm private delivery."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
-    return { stored, delivery, qa };
+    const stored = await adapters.drive.savePrivateArtifact({
+      documentId, pdf: assembled, sha256: computedSha256,
+      idempotencyKey: `jarvis-pdf:${documentId}:${computedSha256}`, signal
+    });
+    if (stored?.private !== true || !stored?.fileId || stored.sha256 !== computedSha256) {
+      throw Object.assign(new Error("Drive adapter did not confirm private storage with the exact artifact checksum."), { code: "DRIVE_SAVE_UNVERIFIED" });
+    }
+    const artifact = await queue.recordArtifact({
+      documentId, fileId: stored.fileId, sha256: computedSha256,
+      metadata: { pageCount: qa.pageCount, visualQaPassed: true, diagramFidelityMin: qa.diagramFidelityMin }
+    });
+    const privateDestination = await adapters.telegram.assertPrivateDestination({ signal });
+    if (privateDestination?.chatType !== "private" || !privateDestination?.chatId) {
+      throw Object.assign(new Error("Telegram destination is not verified as a private chat."), { code: "TELEGRAM_DESTINATION_NOT_PRIVATE" });
+    }
+    const idempotencyKey = `jarvis-telegram:${documentId}:${computedSha256}`;
+    const prior = await queue.getDeliveryReceipt(idempotencyKey);
+    if (prior?.status === "sent") {
+      return { stored, artifact, delivery: { private: true, messageId: prior.provider_message_id }, qa, alreadyDelivered: true };
+    }
+    await queue.recordDelivery({
+      batchId: artifact.batch_id, artifactId: artifact.artifact_id, channel: "private_telegram",
+      destinationRef: String(privateDestination.chatId), status: "pending", idempotencyKey
+    });
+    let delivery;
+    try {
+      delivery = await adapters.telegram.sendPrivateDocument({
+        documentId, fileId: stored.fileId, sha256: computedSha256,
+        chatId: privateDestination.chatId, idempotencyKey, signal
+      });
+      if (delivery?.private !== true || !delivery?.messageId || String(delivery.chatId) !== String(privateDestination.chatId)) {
+        throw Object.assign(new Error("Telegram did not confirm delivery to the verified private chat."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
+      }
+    } catch (error) {
+      await queue.recordDelivery({
+        batchId: artifact.batch_id, artifactId: artifact.artifact_id, channel: "private_telegram",
+        destinationRef: String(privateDestination.chatId), status: "failed", idempotencyKey,
+        errorCode: String(error?.code || "TELEGRAM_SEND_FAILED").slice(0,100)
+      });
+      throw error;
+    }
+    await queue.recordDelivery({
+      batchId: artifact.batch_id, artifactId: artifact.artifact_id, channel: "private_telegram",
+      destinationRef: String(privateDestination.chatId), status: "sent", idempotencyKey,
+      providerMessageId: String(delivery.messageId)
+    });
+    return { stored, artifact, delivery, qa, alreadyDelivered: false };
   }
 
   return Object.freeze({ runOne, finalizeDocument });
