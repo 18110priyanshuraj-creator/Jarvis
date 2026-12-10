@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS agent_os.pdf_question_items (
  question_kind text NOT NULL DEFAULT 'unknown' CHECK (question_kind IN ('typed','handwritten','mixed','unknown')),
  visual_content jsonb NOT NULL, source_region jsonb NOT NULL,
  teacher_annotation_excluded boolean NOT NULL DEFAULT false,
+ annotation_review_status text NOT NULL DEFAULT 'pending' CHECK (annotation_review_status IN ('pending','checked_no_solution_scribbles','excluded_teacher_scribbles','ambiguous')),
  extraction_confidence numeric(5,4) CHECK (extraction_confidence BETWEEN 0 AND 1),
  audit_status text NOT NULL DEFAULT 'pending' CHECK (audit_status IN ('pending','verified','needs_review','missing_suspected')),
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
@@ -95,6 +96,7 @@ CREATE INDEX IF NOT EXISTS idx_pdf_docs_batch_status ON agent_os.pdf_question_do
 CREATE INDEX IF NOT EXISTS idx_pdf_phase_queue ON agent_os.pdf_question_phase_jobs(phase,status,next_attempt_at,lease_until);
 CREATE INDEX IF NOT EXISTS idx_pdf_pages_document_number ON agent_os.pdf_question_pages(document_id,page_number);
 CREATE INDEX IF NOT EXISTS idx_pdf_questions_sequence ON agent_os.pdf_question_items(document_id,sequence_no);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pdf_diagrams_page_region_unique ON agent_os.pdf_question_diagrams(page_id,source_region);
 CREATE INDEX IF NOT EXISTS idx_pdf_diagrams_verification ON agent_os.pdf_question_diagrams(verification_status,fidelity_score);
 GRANT SELECT,INSERT,UPDATE ON agent_os.pdf_question_batches,agent_os.pdf_question_documents,agent_os.pdf_question_pages,agent_os.pdf_question_phase_jobs,agent_os.pdf_question_items,agent_os.pdf_question_diagrams,agent_os.pdf_question_artifacts,agent_os.pdf_question_delivery_receipts TO jarvis_agent_os_app;
 GRANT SELECT,INSERT ON agent_os.pdf_question_pipeline_events TO jarvis_agent_os_app;
