@@ -30,8 +30,10 @@ Status distinguishes automated deterministic/mock-adapter coverage from live sta
 
 ## Current CI evidence
 
-- Latest verified pre-orchestration run: GitHub Actions run `48471839309` — Node syntax/test suite, deterministic PNG preview/artifact upload, production dependency audit, Android unit/build/APK verification all succeeded.
-- The orchestration engine, new acceptance tests, runbook, and CI inclusion were committed after that run. A fresh PR workflow run is required; do not treat run `48471839309` as verification of the new code.
+- GitHub Actions run `48473260943` on head commit `2d30e4e87956ae8f1681f80bce270ea882240a10`: **both jobs succeeded**.
+- Node.js 22 job: locked install passed; syntax checks and `node --test` passed (**480 tests, 480 passed, 0 failed**); deterministic 1600×2000 PNG preview rendered and uploaded; production dependency audit reported **0 vulnerabilities**.
+- Android Companion job: `testDebugUnitTest`, debug/release assembly, APK ZIP integrity checks, release metadata, and artifact upload all passed.
+- Run `48473260943` verifies the orchestration module and acceptance tests present at that head. Live staging integrations are still pending; passing CI is not a production-readiness sign-off.
 
 ## Render staging environment
 
