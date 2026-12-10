@@ -1,0 +1,45 @@
+name: Daily JEE Quiz Poll Loop
+
+on:
+  schedule:
+    - cron: "0 15 * * *" # 20:30 Asia/Kolkata (UTC+05:30), every day including Sunday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-jee-quiz-poll-loop
+  cancel-in-progress: false
+
+jobs:
+  poll-loop:
+    # Scheduler is opt-in. Missing/false variable means no Telegram or database action.
+    if: ${{ vars.JEE_POLL_SCHEDULER_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run daily poll close/delete and syllabus rotation
+        env:
+          DATABASE_URL: ${{ secrets.JEE_POLL_DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.JEE_POLL_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_CHAT_ID: ${{ secrets.JEE_POLL_OWNER_CHAT_ID }}
+          TELEGRAM_CHANNEL_CHAT_ID: ${{ secrets.JEE_POLL_CHANNEL_CHAT_ID }}
+          POLL_OWNER_TELEGRAM_ID: ${{ secrets.JEE_POLL_OWNER_TELEGRAM_ID }}
+          GEMINI_API_KEY: ${{ secrets.JEE_POLL_GEMINI_API_KEY }}
+          GEMINI_POLL_MODEL: ${{ vars.JEE_POLL_GEMINI_MODEL || 'gemini-3.5-flash' }}
+          JEE_POLL_CLEANUP_ENABLED: ${{ vars.JEE_POLL_CLEANUP_ENABLED || 'true' }}
+          JEE_POLL_AUTOPUBLISH_ENABLED: ${{ vars.JEE_POLL_AUTOPUBLISH_ENABLED || 'false' }}
+        run: node scripts/daily-jee-poll-loop.js
