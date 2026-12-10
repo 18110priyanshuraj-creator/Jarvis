@@ -73,6 +73,31 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
         SELECT j.job_id
         FROM agent_os.pdf_question_phase_jobs j
         WHERE j.phase = ${phase}
+          AND (
+            j.phase <> 1 OR EXISTS (
+              SELECT 1 FROM agent_os.pdf_question_pages p
+              WHERE p.page_id=j.page_id AND (
+                p.page_number=1 OR EXISTS (
+                  SELECT 1 FROM agent_os.pdf_question_pages pp
+                  JOIN agent_os.pdf_question_phase_jobs pj ON pj.page_id=pp.page_id AND pj.phase=1 AND pj.status='completed'
+                  WHERE pp.document_id=p.document_id AND pp.page_number=p.page_number-1
+                )
+              )
+            )
+          )
+          AND (
+            j.phase <> 2 OR EXISTS (
+              SELECT 1 FROM agent_os.pdf_question_pages p
+              JOIN agent_os.pdf_question_documents d ON d.document_id=p.document_id
+              WHERE p.page_id=j.page_id AND (
+                p.page_number=d.page_count OR EXISTS (
+                  SELECT 1 FROM agent_os.pdf_question_pages pn
+                  JOIN agent_os.pdf_question_phase_jobs jn ON jn.page_id=pn.page_id AND jn.phase=1 AND jn.status='completed'
+                  WHERE pn.document_id=p.document_id AND pn.page_number=p.page_number+1
+                )
+              )
+            )
+          )
           AND (j.phase = 1 OR EXISTS (SELECT 1 FROM agent_os.pdf_question_phase_jobs prev WHERE prev.page_id=j.page_id AND prev.phase=j.phase-1 AND prev.status='completed'))
           AND ((j.status IN ('queued','retry_wait') AND j.next_attempt_at <= now())
             OR (j.status = 'running' AND j.lease_until < now()))
@@ -262,6 +287,7 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
       INSERT INTO agent_os.pdf_question_artifacts(batch_id,document_id,artifact_type,storage_file_id,sha256,metadata)
       SELECT batch_id,document_id,'final_pdf',${fileId},${sha256},${JSON.stringify(metadata)}::jsonb
       FROM agent_os.pdf_question_documents WHERE document_id=${documentId}::uuid
+      ON CONFLICT(document_id,artifact_type,sha256) DO UPDATE SET storage_file_id=EXCLUDED.storage_file_id,metadata=EXCLUDED.metadata
       RETURNING artifact_id,batch_id
     `;
     if (!rows[0]) throw new Error("Document not found while recording final PDF artifact.");
