@@ -171,7 +171,11 @@ export function createBusinessOrchestrator({
     const recovered = [];
     for (const entry of entries) {
       const worker = specialists[entry.specialist];
-      if (!entry.recoverable || typeof worker !== "function" || (entry.recoveryAttempts || 0) > attemptsAllowed) continue;
+      if (!entry.recoverable || typeof worker !== "function") continue;
+      if ((entry.recoveryAttempts || 0) > attemptsAllowed) {
+        if (typeof deadLetterStore.ignore === "function") await deadLetterStore.ignore(entry, "Bounded recovery attempt limit exhausted.");
+        continue;
+      }
       let success = false;
       for (let attempt = 1; attempt <= attemptsAllowed; attempt += 1) {
         const controller = new AbortController();
