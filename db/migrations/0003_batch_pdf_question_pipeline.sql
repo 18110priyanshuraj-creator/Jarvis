@@ -97,6 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_pdf_phase_queue ON agent_os.pdf_question_phase_jo
 CREATE INDEX IF NOT EXISTS idx_pdf_pages_document_number ON agent_os.pdf_question_pages(document_id,page_number);
 CREATE INDEX IF NOT EXISTS idx_pdf_questions_sequence ON agent_os.pdf_question_items(document_id,sequence_no);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pdf_diagrams_page_region_unique ON agent_os.pdf_question_diagrams(page_id,source_region);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pdf_artifacts_document_type_sha_unique ON agent_os.pdf_question_artifacts(document_id,artifact_type,sha256);
 CREATE INDEX IF NOT EXISTS idx_pdf_diagrams_verification ON agent_os.pdf_question_diagrams(verification_status,fidelity_score);
 REVOKE DELETE,TRUNCATE ON agent_os.pdf_question_batches,agent_os.pdf_question_documents,agent_os.pdf_question_pages,agent_os.pdf_question_phase_jobs,agent_os.pdf_question_items,agent_os.pdf_question_diagrams,agent_os.pdf_question_artifacts,agent_os.pdf_question_delivery_receipts,agent_os.pdf_question_pipeline_events FROM jarvis_agent_os_app;
 REVOKE UPDATE ON agent_os.pdf_question_pipeline_events FROM jarvis_agent_os_app;
