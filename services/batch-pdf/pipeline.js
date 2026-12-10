@@ -11,7 +11,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
   if (!queue || typeof queue.claimNext !== "function" || typeof queue.completeJob !== "function" || typeof queue.failJob !== "function") {
     throw new TypeError("A durable batch PDF queue is required.");
   }
-  const required = ["source", "vision", "audit", "diagrams", "pdf"];
+  const required = ["source", "vision", "audit", "diagrams", "pdf", "drive", "telegram"];
   for (const key of required) if (!adapters?.[key]) throw new TypeError(`Missing ${key} adapter.`);
 
   async function runOne({ phase, workerId, signal } = {}) {
@@ -40,7 +40,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
         });
         const questions = validateExtractedQuestions(visionResult.questions, page.page_number);
         output = { questions, sequenceContext: visionResult.sequenceContext || null, imageEvidence: visionResult.imageEvidence || null };
-        await adapters.audit.persistExtractedQuestions?.({ job, questions, signal });
+        await queue.persistExtractedQuestions({ job, questions });
       } else if (phase === 2) {
         const context = await adapters.audit.loadSequenceContext({ document: doc, pageNumber: page.page_number, signal });
         output = await adapters.audit.auditCompleteness({
@@ -69,6 +69,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
           results.push({ ...best, verificationStatus: best.fidelityScore >= FIDELITY_THRESHOLD ? "passed" : "needs_review" });
         }
         output = { diagrams: results, minimumFidelity: results.length ? Math.min(...results.map((x) => x.fidelityScore)) : 1, needsReview: results.some((x) => x.verificationStatus !== "passed") };
+        await queue.persistDiagrams({ job, diagrams: results });
       } else if (phase === 4) {
         const rendered = await adapters.pdf.renderPage({ document: doc, pageNumber: page.page_number, pageImage, signal });
         const qa = await adapters.pdf.visualQaPage({ document: doc, pageNumber: page.page_number, rendered, signal });
@@ -80,9 +81,10 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
         throw Object.assign(new Error("Unsupported pipeline phase."), { code: "INVALID_PHASE" });
       }
       assertAbort(signal);
-      await queue.completeJob({ jobId: job.job_id, workerId, output });
+      const completionStatus = (phase === 2 && output?.status !== "verified") || (phase === 3 && output?.needsReview) ? "needs_review" : "completed";
+      await queue.completeJob({ jobId: job.job_id, workerId, output, status: completionStatus });
       await onEvent({ type: "phase.completed", phase, jobId: job.job_id, pageId: job.page_id });
-      return { claimed: true, completed: true, phase, output };
+      return { claimed: true, completed: completionStatus === "completed", needsReview: completionStatus === "needs_review", phase, output };
     } catch (error) {
       await queue.failJob({ jobId: job.job_id, workerId, error });
       await onEvent({ type: "phase.failed", phase, jobId: job.job_id, code: error?.code || "PHASE_FAILED" });
@@ -93,13 +95,14 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
   async function finalizeDocument({ documentId, signal } = {}) {
     assertAbort(signal);
     const assembled = await adapters.pdf.assembleDocument({ documentId, signal });
+    if (!assembled || assembled.whiteBackground !== true || !(assembled.bytes instanceof Uint8Array)) throw Object.assign(new Error("PDF assembler must return private PDF bytes on a white background."), { code: "PDF_ASSEMBLY_INVALID" });
     const qa = await adapters.pdf.visualQaDocument({ documentId, pdf: assembled, signal });
     assertFinalPdfQa(qa);
     assertAbort(signal);
     const stored = await adapters.drive.savePrivateArtifact({ documentId, pdf: assembled, qa, signal });
     if (!stored?.fileId || !stored?.sha256) throw Object.assign(new Error("Drive adapter did not return a private file ID and SHA-256."), { code: "DRIVE_SAVE_UNVERIFIED" });
     const delivery = await adapters.telegram.sendPrivateDocument({ documentId, fileId: stored.fileId, sha256: stored.sha256, signal });
-    if (!delivery?.private === true || !delivery?.messageId) throw Object.assign(new Error("Telegram adapter did not confirm private delivery."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
+    if (delivery?.private !== true || !delivery?.messageId) throw Object.assign(new Error("Telegram adapter did not confirm private delivery."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
     return { stored, delivery, qa };
   }
 
