@@ -68,6 +68,13 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     if (!Number.isInteger(phase) || phase < 1 || phase > 4) throw new TypeError("phase must be 1-4.");
     if (typeof workerId !== "string" || workerId.length < 3 || workerId.length > 120) throw new TypeError("workerId is invalid.");
     const lease = Number.isInteger(leaseSeconds) ? Math.max(30, Math.min(1800, leaseSeconds)) : 300;
+    await sql`
+      UPDATE agent_os.pdf_question_phase_jobs
+      SET status='failed',lease_owner=NULL,lease_until=NULL,
+          last_error_code='LEASE_EXPIRED_MAX_ATTEMPTS',
+          last_error_message='Worker lease expired after the maximum attempt count.',updated_at=now()
+      WHERE phase=${phase} AND status='running' AND lease_until < now() AND attempts >= max_attempts
+    `;
     const rows = await sql`
       WITH candidate AS (
         SELECT j.job_id
@@ -99,6 +106,7 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
             )
           )
           AND (j.phase = 1 OR EXISTS (SELECT 1 FROM agent_os.pdf_question_phase_jobs prev WHERE prev.page_id=j.page_id AND prev.phase=j.phase-1 AND prev.status='completed'))
+          AND j.attempts < j.max_attempts
           AND ((j.status IN ('queued','retry_wait') AND j.next_attempt_at <= now())
             OR (j.status = 'running' AND j.lease_until < now()))
         ORDER BY j.created_at, j.job_id
@@ -338,6 +346,12 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
   async function claimNextFinalization({ workerId, leaseSeconds = 900 } = {}) {
     if (typeof workerId !== "string" || workerId.length < 3 || workerId.length > 120) throw new TypeError("workerId is invalid.");
     const lease = Number.isInteger(leaseSeconds) ? Math.max(60, Math.min(1800, leaseSeconds)) : 900;
+    await sql`
+      UPDATE agent_os.pdf_question_documents
+      SET status='failed',updated_at=now(),metadata=metadata || jsonb_build_object('finalizationError',jsonb_build_object('code','LEASE_EXPIRED_MAX_ATTEMPTS','message','Finalization lease expired after four claims.'))
+      WHERE status='running' AND updated_at < now() - (${lease} * interval '1 second')
+        AND COALESCE((metadata->>'finalizationAttempts')::integer,0) >= 4
+    `;
     const rows = await sql`
       WITH candidate AS (
         SELECT d.document_id
