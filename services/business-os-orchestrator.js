@@ -221,13 +221,14 @@ export function createCanaryPromotionExecutor({
       throw errorCode("PROMOTION_GATE_FAILED", "Canary promotion requires complete, passing evaluation evidence.");
     }
     const beforePermissions = await permissionFingerprint();
+    if (typeof beforePermissions !== "string" || beforePermissions.length < 8) throw errorCode("PERMISSION_EVIDENCE_MISSING", "A stable permission fingerprint is required before canary promotion.");
     const current = await adapter.getState();
     if (!current?.stableVersion || !current?.activeVersion) throw errorCode("RELEASE_STATE_INVALID", "Release state is missing stable or active version.");
     lastKnownGood = { stableVersion: current.stableVersion, activeVersion: current.activeVersion, trafficPercent: current.trafficPercent ?? 100, capturedAt: now().toISOString() };
     await adapter.saveLastKnownGood(lastKnownGood);
     await adapter.setTraffic({ version: candidateVersion, percent, mode: "canary" });
     const afterPermissions = await permissionFingerprint();
-    if (beforePermissions !== afterPermissions) {
+    if (typeof afterPermissions !== "string" || beforePermissions !== afterPermissions) {
       await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
       const rollbackPermissions = await permissionFingerprint();
       await persist({ type: "canary.permission_drift_rollback", candidateVersion, rollbackPermissionsUnchanged: rollbackPermissions === beforePermissions, at: now().toISOString() });
@@ -242,9 +243,10 @@ export function createCanaryPromotionExecutor({
     if (!lastKnownGood) lastKnownGood = await adapter.getLastKnownGood();
     if (!lastKnownGood?.stableVersion) throw errorCode("NO_KNOWN_GOOD_VERSION", "No persisted last-known-good release is available.");
     const beforePermissions = await permissionFingerprint();
+    if (typeof beforePermissions !== "string" || beforePermissions.length < 8) throw errorCode("PERMISSION_EVIDENCE_MISSING", "A stable permission fingerprint is required before rollback.");
     await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
     const afterPermissions = await permissionFingerprint();
-    if (beforePermissions !== afterPermissions) throw errorCode("PERMISSION_DRIFT", "Rollback changed permission configuration; manual intervention is required.");
+    if (typeof afterPermissions !== "string" || beforePermissions !== afterPermissions) throw errorCode("PERMISSION_DRIFT", "Rollback changed permission configuration; manual intervention is required.");
     await persist({ type: "canary.rolled_back", restoredVersion: lastKnownGood.stableVersion, reason: String(reason).slice(0, 120), at: now().toISOString() });
     return { status: "ROLLED_BACK", restoredVersion: lastKnownGood.stableVersion, permissionExpansion: false };
   }
