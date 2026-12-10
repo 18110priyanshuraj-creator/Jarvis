@@ -83,3 +83,40 @@ Do not enable the feature until:
 7. all CI jobs pass on the feature branch.
 
 No automatic delivery is permitted for documents containing unresolved completeness, annotation or diagram review findings.
+
+## Authenticated staging intake API and CLI
+
+The optional Express router is mounted at `/api/batch-pdf`. It uses the existing JARVIS session-cookie authentication, global same-origin/CSRF guard, no-store API policy, Helmet, and a dedicated intake rate limit. It remains disabled unless `BATCH_PDF_PIPELINE_ENABLED=true`.
+
+- `POST /api/batch-pdf/batches` — accepts JSON `{ "batchKey": "...", "documents": [{ "fileId": "private-drive-file-id", "name": "paper.pdf" }] }`. Use an `Idempotency-Key` header for retries. 1–30 PDF references are accepted; PDFs are verified by the source adapter before durable queue registration.
+- `GET /api/batch-pdf/batches/:batchId` — returns aggregate document/job progress for the authenticated session.
+- Inputs are **private Google Drive file IDs**, not public URLs. The current provider source reads from Drive; raw local-file multipart upload is not implemented by this endpoint.
+
+CLI:
+```bash
+JARVIS_API_URL=https://your-staging-host.example \
+JARVIS_SESSION_COOKIE='jarvis_session=<authenticated-session-cookie>' \
+node scripts/run-batch-pdf.js submit manifest.json
+node scripts/run-batch-pdf.js status <batch-uuid>
+``
+
+Manifest example:
+```json
+{
+  "batchKey": "jee-physics-set-2026-12-10",
+  "documents": [
+    { "fileId": "PRIVATE_DRIVE_FILE_ID_1", "name": "physics-part-1.pdf" },
+    { "fileId": "PRIVATE_DRIVE_FILE_ID_2", "name": "physics-part-2.pdf" }
+  ]
+}
+```
+
+Required staging environment:
+- `BATCH_PDF_PIPELINE_ENABLED=true` — explicit feature gate; keep false outside isolated staging.
+- `AGENT_OS_DATABASE_URL` — Neon URL for the isolated staging child branch containing migration `0003_batch_pdf_question_pipeline`; do not point it at production or `jarvis-db`.
+- `GEMINI_API_KEY` and optional `GEMINI_VISION_MODEL` (default `gemini-2.5-flash`) — extraction, audit, diagram reconstruction and semantic diagram verification. The verifier fails closed if the key is absent or the response is invalid.
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `GOOGLE_DRIVE_PRIVATE_FOLDER_ID` — private Drive source/output access.
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_PRIVATE_CHAT_ID` — private-chat-only delivery.
+- Existing JARVIS authentication variables and session storage must be configured; the CLI uses a short-lived authenticated `jarvis_session` cookie through `JARVIS_SESSION_COOKIE`. Do not put session cookies or provider secrets in the manifest or commit them to Git.
+
+The API currently queues Drive file references. A local PDF must first be uploaded privately to the configured Drive folder using a trusted upload workflow; CLI does not yet upload local PDF bytes. Worker execution is separate from intake and must be started only in the isolated staging environment. Do not enable this feature in live Render until restart recovery, provider credentials, security review, and representative PDF QA have passed.
