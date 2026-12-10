@@ -40,24 +40,33 @@ export function createBusinessTaskPlan(input = {}) {
 }
 
 export function computeEvaluationSnapshot(input = {}) {
-  const total = Math.max(0,Number(input.totalRuns)||0);
-  const completed = Math.max(0,Number(input.completedRuns)||0);
-  const failed = Math.max(0,Number(input.failedRuns)||0);
-  const timedOut = Math.max(0,Number(input.timedOutRuns)||0);
-  const retried = Math.max(0,Number(input.retriedRuns)||0);
-  const qaFailures = Math.max(0,Number(input.qaFailures)||0);
-  const successRate = total ? Math.round(completed/total*10000)/100 : null;
-  const failureRate = total ? Math.round((failed+timedOut)/total*10000)/100 : null;
-  const regressionDetected = total >= 5 && (qaFailures > 0 || failureRate >= 20 || successRate < 80);
+  const total=Math.max(0,Number(input.totalRuns)||0);
+  const completed=Math.max(0,Number(input.completedRuns)||0);
+  const verified=Math.max(0,Number(input.verifiedSuccessRuns)||0);
+  const failed=Math.max(0,Number(input.failedRuns)||0);
+  const timedOut=Math.max(0,Number(input.timedOutRuns)||0);
+  const retried=Math.max(0,Number(input.retriedRuns)||0);
+  const qaFailures=Math.max(0,Number(input.qaFailures)||0);
+  const qaEvaluations=Math.max(0,Number(input.qaEvaluations)||0);
+  const falseClaims=Math.max(0,Number(input.falseClaims)||0);
+  const falseClaimEvaluations=Math.max(0,Number(input.falseClaimEvaluations)||0);
+  const routingEvaluations=Math.max(0,Number(input.routingEvaluations)||0);
+  const routingAccuracy=input.routingAccuracy==null?null:Math.max(0,Math.min(100,Number(input.routingAccuracy)||0));
+  const successRate=total?Math.round(verified/total*10000)/100:null;
+  const failureRate=total?Math.round((failed+timedOut)/total*10000)/100:null;
+  const retryRate=total?Math.round(retried/total*10000)/100:null;
+  const regressionDetected=total>=5&&(qaFailures>0||falseClaims>0||failureRate>=20||successRate<80||(routingAccuracy!==null&&routingAccuracy<90));
+  const promotionEligible=total>=20&&successRate>=98&&failureRate<=2&&qaFailures===0&&falseClaims===0&&qaEvaluations>0&&falseClaimEvaluations>0&&routingEvaluations>0&&routingAccuracy>=98;
   return {
-    totalRuns:total,completedRuns:completed,failedRuns:failed,timedOutRuns:timedOut,
-    retriedRuns:retried,qaFailures,avgLatencyMs:Math.max(0,Number(input.avgLatencyMs)||0),
-    verifiedSuccessRate:successRate,failureRate,
-    retryRate:total?Math.round(retried/total*10000)/100:null,
-    regressionDetected,
-    promotionEligible:total>=20 && successRate>=98 && failureRate<=2 && qaFailures===0,
+    totalRuns:total,completedRuns:completed,verifiedSuccessRuns:verified,failedRuns:failed,
+    timedOutRuns:timedOut,retriedRuns:retried,qaFailures,qaEvaluations,falseClaims,
+    falseClaimEvaluations,routingEvaluations,routingAccuracy,
+    avgLatencyMs:Math.max(0,Number(input.avgLatencyMs)||0),
+    estimatedCostUsd:Math.max(0,Number(input.estimatedCostUsd)||0),
+    verifiedSuccessRate:successRate,failureRate,retryRate,regressionDetected,promotionEligible,
     automaticPromotion:false,automaticPermissionChanges:false,
-    recommendation:regressionDetected?"Hold promotion and restore the last independently verified version.":"No regression signal in the available sample."
+    recommendation:regressionDetected?"Hold promotion and restore the last independently verified version.":"No regression signal in the available sample.",
+    evidenceComplete:qaEvaluations>0&&falseClaimEvaluations>0&&routingEvaluations>0
   };
 }
 
@@ -194,8 +203,34 @@ export function createBusinessOsService({getSql=()=>null,isEnabled=()=>false,now
 
   async function evaluations({persist=false}={}) {
     const sql=sqlOrThrow(getSql);
-    const rows=await sql`SELECT agent_key,COUNT(*)::int AS total_runs,COUNT(*) FILTER(WHERE status='COMPLETED')::int AS completed_runs,COUNT(*) FILTER(WHERE status='FAILED')::int AS failed_runs,COUNT(*) FILTER(WHERE status='TIMED_OUT')::int AS timed_out_runs,COUNT(*) FILTER(WHERE attempt_number>1)::int AS retried_runs,COALESCE(AVG(duration_ms),0)::int AS avg_latency_ms FROM agent_os.agent_runs GROUP BY agent_key ORDER BY agent_key`;
-    const results=rows.map(r=>({agentKey:r.agent_key,...computeEvaluationSnapshot({totalRuns:r.total_runs,completedRuns:r.completed_runs,failedRuns:r.failed_runs,timedOutRuns:r.timed_out_runs,retriedRuns:r.retried_runs,avgLatencyMs:r.avg_latency_ms})}));
+    const rows=await sql`SELECT ar.agent_key,
+      COUNT(*)::int AS total_runs,
+      COUNT(*) FILTER(WHERE ar.status='COMPLETED')::int AS completed_runs,
+      COUNT(*) FILTER(WHERE ar.status='COMPLETED' AND EXISTS(
+        SELECT 1 FROM agent_os.audit_events ae
+        WHERE ae.resource_type='agent_task' AND ae.resource_id=ar.task_id::text
+          AND ae.action='task_verified' AND ae.outcome='success'
+      ))::int AS verified_success_runs,
+      COUNT(*) FILTER(WHERE ar.status='FAILED')::int AS failed_runs,
+      COUNT(*) FILTER(WHERE ar.status='TIMED_OUT')::int AS timed_out_runs,
+      COUNT(*) FILTER(WHERE ar.attempt_number>1)::int AS retried_runs,
+      COALESCE(AVG(ar.duration_ms),0)::int AS avg_latency_ms,
+      COALESCE(SUM(ar.estimated_cost_usd),0)::numeric(12,6) AS estimated_cost_usd,
+      (SELECT COUNT(*)::int FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type IN ('qa','quality_assurance')) AS qa_evaluations,
+      (SELECT COUNT(*)::int FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type IN ('qa','quality_assurance') AND e.passed=false) AS qa_failures,
+      (SELECT COUNT(*)::int FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type='false_claim') AS false_claim_evaluations,
+      (SELECT COUNT(*)::int FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type='false_claim' AND e.passed=false) AS false_claims,
+      (SELECT COUNT(*)::int FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type='routing_accuracy') AS routing_evaluations,
+      (SELECT AVG(e.score)::numeric(5,2) FROM agent_os.agent_evaluations e WHERE e.agent_key=ar.agent_key AND e.evaluation_type='routing_accuracy' AND e.score IS NOT NULL) AS routing_accuracy
+      FROM agent_os.agent_runs ar GROUP BY ar.agent_key ORDER BY ar.agent_key`;
+    const results=rows.map(r=>({agentKey:r.agent_key,...computeEvaluationSnapshot({
+      totalRuns:r.total_runs,completedRuns:r.completed_runs,verifiedSuccessRuns:r.verified_success_runs,
+      failedRuns:r.failed_runs,timedOutRuns:r.timed_out_runs,retriedRuns:r.retried_runs,
+      avgLatencyMs:r.avg_latency_ms,estimatedCostUsd:r.estimated_cost_usd,
+      qaEvaluations:r.qa_evaluations,qaFailures:r.qa_failures,
+      falseClaimEvaluations:r.false_claim_evaluations,falseClaims:r.false_claims,
+      routingEvaluations:r.routing_evaluations,routingAccuracy:r.routing_accuracy
+    })}));
     if(persist) for(const r of results) await sql`INSERT INTO agent_os.agent_evaluations(agent_key,evaluator_agent_key,evaluation_type,score,passed,metrics,feedback) VALUES(${r.agentKey},'quality_assurance','periodic_runtime_evaluation',${r.verifiedSuccessRate},${r.promotionEligible},${JSON.stringify(r)}::jsonb,${r.recommendation})`;
     return {generatedAt:now().toISOString(),agentCount:results.length,evaluations:results,automaticPromotion:false,automaticPermissionChanges:false,note:"Only observed runs are evaluated; missing evidence is never treated as success."};
   }
