@@ -261,6 +261,7 @@ BEGIN
   UPDATE jee_automation.polls SET channel_chat_id=p_channel_chat_id,
     telegram_chat_id=p_channel_chat_id,telegram_message_id=p_telegram_message_id,
     telegram_poll_id=p_telegram_poll_id,published_at=p_published_at,
+    closes_at=p_published_at+interval '24 hours',
     delete_at=p_published_at+interval '24 hours',delete_status='pending',status='open'
   WHERE id=p_poll_id AND status IN ('draft','pending_review','open')
     AND (published_at IS NULL OR published_at=p_published_at);
