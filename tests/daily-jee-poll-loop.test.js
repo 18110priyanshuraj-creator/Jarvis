@@ -56,7 +56,7 @@ test("deletes already-absent Telegram messages as successful cleanup", async () 
     logger: { error() {} }
   });
   assert.equal(result.deleted, 1);
-  assert.equal(calls.some((call) => call.query.includes("finish_poll_deletion") && call.params[1] === true), true);
+  assert.equal(calls.some((call) => call.query.includes("finish_poll_deletion($1, true, NULL)")), true);
 });
 
 test("sends exactly two anonymous quiz polls with 24-hour close dates when explicitly enabled", async () => {
