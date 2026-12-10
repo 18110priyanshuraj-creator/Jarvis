@@ -141,6 +141,19 @@ test("acceptance 16: regression canary rollback restores last known good without
   assert.equal(rolled.permissionExpansion, false);
 });
 
+
+test("Level 1 internal specialist steps are allowed while Level 2 and Level 3 remain blocked", async () => {
+  let invoked = false;
+  const os = createBusinessOrchestrator({ specialists: { ops: async ({ permissionLevel }) => { invoked = true; return { permissionLevel }; } } });
+  const result = await os.execute({ steps: [{ id: "bounded_step", specialist: "ops", permissionLevel: 1 }] });
+  assert.equal(result.status, "COMPLETED");
+  assert.equal(result.steps[0].output.permissionLevel, 1);
+  for (const permissionLevel of [2, 3]) {
+    await assert.rejects(() => os.execute({ steps: [{ id: "blocked_step", specialist: "ops", permissionLevel }] }), { code: "TASK_POLICY_BLOCKED" });
+  }
+  assert.equal(invoked, true);
+});
+
 test("canary promotion is disabled by default and fails closed on missing evidence", async () => {
   const canary = createCanaryPromotionExecutor({ adapter: { getState: async () => ({ stableVersion: "v1", activeVersion: "v1" }), setTraffic: async () => {}, saveLastKnownGood: async () => {}, getLastKnownGood: async () => null } });
   await assert.rejects(() => canary.promote({ candidateVersion: "v2", evaluation: { promotionEligible: true, evidenceComplete: true } }), { code: "CANARY_DISABLED" });
