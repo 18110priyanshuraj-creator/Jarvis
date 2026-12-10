@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { synthesizeJohnSpeech, getJohnVoiceStatus } from "./services/piper-voice.js";
 import { createDevicesRouter } from "./routes/devices.js";
 import { createRuntimeStore } from "./services/runtime-store.js";
+import { createBusinessOsRouter } from "./routes/business-os.js";
+import { createStudyCardsRouter } from "./routes/study-cards.js";
 import { createAgentPlan, createLocalAgentPlan } from "./services/agent-planner.js";
 import { CONVERSATION_TOOLS, createConversationReply, isConversationAIEnabled } from "./services/conversation.js";
 import { createWebResearch, getWebResearchStatus, isRestrictedResearchQuery, isWebResearchEnabled, normalizeSavedResearch, shouldUseLiveWebResearch } from "./services/web-research.js";
@@ -221,6 +223,7 @@ app.use("/api", apiLimiter);
 let store = { memories: [], tasks: [], feedback: [], experiencePreferences: [], skills: [], skillPrograms: [], autoHeal: createDefaultAutoHealState(), workflows: [], workflowRuns: [], workflowStepEffects: [], workerRuns: [], schedules: [], scheduleEvents: [], disabledIntegrations: [], oauthConnections: [], externalActions: [], devices: [], research: [], knowledge: [], knowledgeDocuments: [], mediaProjects: [], creatorCampaigns: [], youtubePublications: [] };
 let writeQueue = Promise.resolve();
 let neonSql;
+let agentOsSql;
 let databaseRevision = null;
 let databaseBaseStore = null;
 
@@ -525,6 +528,21 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
+
+app.use("/api/business-os", createBusinessOsRouter({
+  requireAuth,
+  getSql: () => {
+    if (!process.env.AGENT_OS_DATABASE_URL) return null;
+    if (!agentOsSql) agentOsSql = neon(process.env.AGENT_OS_DATABASE_URL);
+    return agentOsSql;
+  },
+  isEnabled: () => process.env.JARVIS_BUSINESS_OS_ENABLED === "true"
+}));
+
+app.use("/api/study-cards", createStudyCardsRouter({
+  requireAuth,
+  getApiKey: () => process.env.JARVIS_STUDY_CARD_TOKEN || ""
+}));
 
 async function loadStore() {
   const sql = getNeonSql();
