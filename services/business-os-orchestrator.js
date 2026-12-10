@@ -165,7 +165,10 @@ export function createBusinessOrchestrator({
   }
 
   async function recoverDeadLetters({ limit = 10, maxRecoveryAttempts = 1, timeoutMs = 15_000 } = {}) {
-    const entries = typeof deadLetterStore.claim === "function"\n      ? await deadLetterStore.claim({ limit: boundedInt(limit, 1, 50, 10) })\n      : await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
+    const usesAtomicClaim = typeof deadLetterStore.claim === "function";
+    const entries = usesAtomicClaim
+      ? await deadLetterStore.claim({ limit: boundedInt(limit, 1, 50, 10) })
+      : await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
     const attemptsAllowed = boundedInt(maxRecoveryAttempts, 1, 2, 1);
     const timeout = boundedInt(timeoutMs, 100, MAX_TIMEOUT_MS, 15_000);
     const recovered = [];
