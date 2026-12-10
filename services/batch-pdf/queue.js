@@ -320,5 +320,14 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return rows[0];
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
+
+  async function getDocumentAssemblyData(documentId) {
+    const docs = await sql`SELECT document_id,page_count FROM agent_os.pdf_question_documents WHERE document_id=${documentId}::uuid`;
+    if (!docs[0]) throw new Error("Document not found.");
+    const questions = await sql`SELECT sequence_no,question_label,subquestion_path,question_kind,visual_content,source_region,annotation_review_status,extraction_confidence FROM agent_os.pdf_question_items WHERE document_id=${documentId}::uuid ORDER BY sequence_no`;
+    const diagrams = await sql`SELECT q.sequence_no AS "questionSequenceNo",g.source_region AS "sourceRegion",g.representation_type AS "representationType",g.vector_content AS svg,g.fidelity_score AS "fidelityScore",g.verification_status AS "verificationStatus" FROM agent_os.pdf_question_diagrams g JOIN agent_os.pdf_question_items q ON q.question_id=g.question_id WHERE q.document_id=${documentId}::uuid ORDER BY q.sequence_no`;
+    return { document: docs[0], questions, diagrams };
+  }
+
+  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
