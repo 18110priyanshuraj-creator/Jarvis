@@ -121,11 +121,20 @@ test("acceptance 16: regression canary rollback restores last known good without
   let traffic = { activeVersion: "v1", stableVersion: "v1", trafficPercent: 100 };
   const permissions = "sha256:fixed";
   const changes = [];
-  const canary = createCanaryPromotionExecutor({ enabled: true, adapter: { getState: async () => traffic, setTraffic: async (next) => { changes.push(next); traffic = { ...traffic, activeVersion: next.version, trafficPercent: next.percent }; } }, permissionFingerprint: async () => permissions });
+  let durableKnownGood = null;
+  const adapter = {
+    getState: async () => traffic,
+    setTraffic: async (next) => { changes.push(next); traffic = { ...traffic, activeVersion: next.version, trafficPercent: next.percent }; },
+    saveLastKnownGood: async (value) => { durableKnownGood = value; },
+    getLastKnownGood: async () => durableKnownGood
+  };
+  const canary = createCanaryPromotionExecutor({ enabled: true, adapter, permissionFingerprint: async () => permissions });
   const good = { promotionEligible: true, regressionDetected: false, evidenceComplete: true };
   const started = await canary.promote({ candidateVersion: "v2", canaryPercent: 5, evaluation: good });
   assert.equal(started.status, "CANARY");
-  const rolled = await canary.evaluateAndRollback({ regressionDetected: true });
+  // Simulate process restart: the rollback executor must load its durable release anchor.
+  const restarted = createCanaryPromotionExecutor({ enabled: true, adapter, permissionFingerprint: async () => permissions });
+  const rolled = await restarted.evaluateAndRollback({ regressionDetected: true });
   assert.equal(rolled.status, "ROLLED_BACK");
   assert.equal(traffic.activeVersion, "v1");
   assert.equal(changes[1].mode, "rollback");
@@ -133,6 +142,6 @@ test("acceptance 16: regression canary rollback restores last known good without
 });
 
 test("canary promotion is disabled by default and fails closed on missing evidence", async () => {
-  const canary = createCanaryPromotionExecutor({ adapter: { getState: async () => ({ stableVersion: "v1", activeVersion: "v1" }), setTraffic: async () => {} } });
+  const canary = createCanaryPromotionExecutor({ adapter: { getState: async () => ({ stableVersion: "v1", activeVersion: "v1" }), setTraffic: async () => {}, saveLastKnownGood: async () => {}, getLastKnownGood: async () => null } });
   await assert.rejects(() => canary.promote({ candidateVersion: "v2", evaluation: { promotionEligible: true, evidenceComplete: true } }), { code: "CANARY_DISABLED" });
 });
