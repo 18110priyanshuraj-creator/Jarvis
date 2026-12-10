@@ -96,6 +96,8 @@ CLI:
 ```bash
 JARVIS_API_URL=https://your-staging-host.example \
 JARVIS_SESSION_COOKIE='jarvis_session=<authenticated-session-cookie>' \
+GOOGLE_OAUTH_CLIENT_ID=... GOOGLE_OAUTH_CLIENT_SECRET=... GOOGLE_OAUTH_REFRESH_TOKEN=... \
+GOOGLE_DRIVE_PRIVATE_FOLDER_ID=... \
 node scripts/run-batch-pdf.js submit manifest.json
 node scripts/run-batch-pdf.js status <batch-uuid>
 ``
@@ -105,8 +107,8 @@ Manifest example:
 {
   "batchKey": "jee-physics-set-2026-12-10",
   "documents": [
-    { "fileId": "PRIVATE_DRIVE_FILE_ID_1", "name": "physics-part-1.pdf" },
-    { "fileId": "PRIVATE_DRIVE_FILE_ID_2", "name": "physics-part-2.pdf" }
+    { "path": "./pdfs/physics-part-1.pdf" },
+    { "path": "./pdfs/physics-part-2.pdf" }
   ]
 }
 ```
@@ -119,4 +121,4 @@ Required staging environment:
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_PRIVATE_CHAT_ID` — private-chat-only delivery.
 - Existing JARVIS authentication variables and session storage must be configured; the CLI uses a short-lived authenticated `jarvis_session` cookie through `JARVIS_SESSION_COOKIE`. Do not put session cookies or provider secrets in the manifest or commit them to Git.
 
-The API currently queues Drive file references. A local PDF must first be uploaded privately to the configured Drive folder using a trusted upload workflow; CLI does not yet upload local PDF bytes. Worker execution is separate from intake and must be started only in the isolated staging environment. Do not enable this feature in live Render until restart recovery, provider credentials, security review, and representative PDF QA have passed.
+The API queues private Drive file references. The CLI accepts either local `path` entries (uploads each PDF to the configured private Drive folder and verifies its permissions before intake) or existing `fileId` + `name` references. Worker execution is separate from intake and must be started only in the isolated staging environment. Do not enable this feature in live Render until restart recovery, provider credentials, security review, and representative PDF QA have passed.
