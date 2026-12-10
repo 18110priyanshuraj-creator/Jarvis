@@ -15,6 +15,10 @@ import { createDevicesRouter } from "./routes/devices.js";
 import { createRuntimeStore } from "./services/runtime-store.js";
 import { createBusinessOsRouter } from "./routes/business-os.js";
 import { createStudyCardsRouter } from "./routes/study-cards.js";
+import { createBatchPdfRouter } from "./routes/batch-pdf.js";
+import { createBatchPdfQueue } from "./services/batch-pdf/queue.js";
+import { createBatchPdfPipeline } from "./services/batch-pdf/pipeline.js";
+import { createProductionBatchPdfAdapters } from "./services/batch-pdf/production-adapters.js";
 import { createAgentPlan, createLocalAgentPlan } from "./services/agent-planner.js";
 import { CONVERSATION_TOOLS, createConversationReply, isConversationAIEnabled } from "./services/conversation.js";
 import { createWebResearch, getWebResearchStatus, isRestrictedResearchQuery, isWebResearchEnabled, normalizeSavedResearch, shouldUseLiveWebResearch } from "./services/web-research.js";
@@ -224,6 +228,8 @@ let store = { memories: [], tasks: [], feedback: [], experiencePreferences: [], 
 let writeQueue = Promise.resolve();
 let neonSql;
 let agentOsSql;
+let batchPdfQueue;
+let batchPdfPipeline;
 let databaseRevision = null;
 let databaseBaseStore = null;
 
@@ -537,6 +543,24 @@ app.use("/api/business-os", createBusinessOsRouter({
     return agentOsSql;
   },
   isEnabled: () => process.env.JARVIS_BUSINESS_OS_ENABLED === "true"
+}));
+
+app.use("/api/batch-pdf", createBatchPdfRouter({
+  requireAuth,
+  getQueue: () => {
+    if (!process.env.AGENT_OS_DATABASE_URL) throw Object.assign(new Error("AGENT_OS_DATABASE_URL is required."), { code: "AGENT_OS_DATABASE_UNAVAILABLE" });
+    if (!agentOsSql) agentOsSql = neon(process.env.AGENT_OS_DATABASE_URL);
+    if (!batchPdfQueue) batchPdfQueue = createBatchPdfQueue({ sql: agentOsSql });
+    return batchPdfQueue;
+  },
+  getPipeline: () => {
+    if (!process.env.AGENT_OS_DATABASE_URL) throw Object.assign(new Error("AGENT_OS_DATABASE_URL is required."), { code: "AGENT_OS_DATABASE_UNAVAILABLE" });
+    if (!agentOsSql) agentOsSql = neon(process.env.AGENT_OS_DATABASE_URL);
+    if (!batchPdfQueue) batchPdfQueue = createBatchPdfQueue({ sql: agentOsSql });
+    if (!batchPdfPipeline) batchPdfPipeline = createBatchPdfPipeline({ queue: batchPdfQueue, adapters: createProductionBatchPdfAdapters({ queue: batchPdfQueue }) });
+    return batchPdfPipeline;
+  },
+  isEnabled: () => process.env.BATCH_PDF_PIPELINE_ENABLED === "true"
 }));
 
 app.use("/api/study-cards", createStudyCardsRouter({

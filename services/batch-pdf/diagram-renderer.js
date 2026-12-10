@@ -1,0 +1,3 @@
+import { assertSafeSvg } from "./validation.js";
+export function normalizeDiagramSvg(svg){const safe=assertSafeSvg(svg);if(!/<svg[^>]*\bviewBox=/i.test(safe)||!/<path\b|<line\b|<circle\b|<rect\b|<polygon\b|<polyline\b/i.test(safe))throw Object.assign(new Error("SVG requires a viewBox and vector geometry."),{code:"INVALID_DIAGRAM_SVG"});return safe.replace(/<svg\b([^>]*)>/i,(m,a)=>/<\/svg/i.test(m)?m:`<svg${a}>`);}
+export function createDiagramRenderer({vision}){if(!vision?.recreateDiagram)throw new TypeError("Vision recreateDiagram adapter required.");return Object.freeze({async recreate(args){const result=await vision.recreateDiagram(args);return {svg:normalizeDiagramSvg(result.svg),representationType:"svg"};}});}
