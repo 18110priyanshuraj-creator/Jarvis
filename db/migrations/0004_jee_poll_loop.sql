@@ -158,7 +158,6 @@ $$;
 CREATE OR REPLACE FUNCTION jee_automation.claim_daily_poll_run(p_owner_user_id text,p_scheduled_for timestamptz)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-  v_day integer;
   v_subjects text[];
   v_run_id bigint;
   v_key text;
@@ -173,11 +172,15 @@ BEGIN
   IF p_owner_user_id IS NULL OR p_owner_user_id='' OR p_scheduled_for IS NULL THEN
     RAISE EXCEPTION 'owner and scheduled timestamp are required';
   END IF;
-  v_day := (((p_scheduled_for AT TIME ZONE 'Asia/Kolkata')::date - DATE '2026-12-07') % 3 + 3) % 3;
-  v_subjects := CASE ((v_day-1)%3)
-    WHEN 0 THEN ARRAY['Physics','Maths']
-    WHEN 1 THEN ARRAY['Chemistry','Physics']
-    ELSE ARRAY['Maths','Chemistry'] END;
+  v_subjects := CASE EXTRACT(ISODOW FROM p_scheduled_for AT TIME ZONE 'Asia/Kolkata')::integer
+    WHEN 1 THEN ARRAY['Physics','Maths']
+    WHEN 2 THEN ARRAY['Chemistry','Physics']
+    WHEN 3 THEN ARRAY['Maths','Chemistry']
+    WHEN 4 THEN ARRAY['Physics','Maths']
+    WHEN 5 THEN ARRAY['Chemistry','Physics']
+    WHEN 6 THEN ARRAY['Maths','Chemistry']
+    WHEN 7 THEN ARRAY['Physics','Maths']
+  END;
   v_key := 'jee-poll-loop:'||to_char(p_scheduled_for AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD');
   SELECT syllabus_id INTO v_syllabus_id FROM jee_automation.poll_loop_state
    WHERE owner_user_id=p_owner_user_id FOR UPDATE;
