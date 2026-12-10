@@ -232,5 +232,63 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return rows[0] || null;
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext });
+  async function assertDocumentReady(documentId) {
+    const rows = await sql`
+      SELECT d.page_count,
+        COUNT(*) FILTER (WHERE j.phase=4 AND j.status='completed') AS phase4_complete,
+        COUNT(*) FILTER (WHERE j.phase IN (2,3) AND j.status='needs_review') AS blocked_review,
+        COUNT(*) FILTER (WHERE j.phase IN (2,3) AND j.status <> 'completed') AS incomplete_audits,
+        (SELECT COUNT(*) FROM agent_os.pdf_question_items q WHERE q.document_id=d.document_id AND q.audit_status <> 'verified') AS unverified_questions,
+        (SELECT COUNT(*) FROM agent_os.pdf_question_diagrams g JOIN agent_os.pdf_question_pages p2 ON p2.page_id=g.page_id
+          WHERE p2.document_id=d.document_id AND g.verification_status <> 'passed') AS unverified_diagrams
+      FROM agent_os.pdf_question_documents d
+      JOIN agent_os.pdf_question_pages p ON p.document_id=d.document_id
+      JOIN agent_os.pdf_question_phase_jobs j ON j.page_id=p.page_id
+      WHERE d.document_id=${documentId}::uuid
+      GROUP BY d.document_id,d.page_count
+    `;
+    const row = rows[0];
+    if (!row || Number(row.phase4_complete) !== Number(row.page_count) ||
+        Number(row.blocked_review) > 0 || Number(row.incomplete_audits) > 0 ||
+        Number(row.unverified_questions) > 0 || Number(row.unverified_diagrams) > 0) {
+      throw Object.assign(new Error("Document is not eligible for final PDF assembly or delivery."), { code: "DOCUMENT_NOT_READY", details: row || null });
+    }
+    return row;
+  }
+
+  async function recordArtifact({ documentId, fileId, sha256, metadata = {} }) {
+    if (typeof fileId !== "string" || !fileId || !/^[a-f0-9]{64}$/i.test(sha256 || "")) throw new TypeError("Private artifact ID and SHA-256 are required.");
+    const rows = await sql`
+      INSERT INTO agent_os.pdf_question_artifacts(batch_id,document_id,artifact_type,storage_file_id,sha256,metadata)
+      SELECT batch_id,document_id,'final_pdf',${fileId},${sha256},${JSON.stringify(metadata)}::jsonb
+      FROM agent_os.pdf_question_documents WHERE document_id=${documentId}::uuid
+      RETURNING artifact_id,batch_id
+    `;
+    if (!rows[0]) throw new Error("Document not found while recording final PDF artifact.");
+    return rows[0];
+  }
+
+  async function getDeliveryReceipt(idempotencyKey) {
+    const rows = await sql`SELECT * FROM agent_os.pdf_question_delivery_receipts WHERE idempotency_key=${idempotencyKey}`;
+    return rows[0] || null;
+  }
+
+  async function recordDelivery({ batchId, artifactId, channel, destinationRef, status, idempotencyKey, providerMessageId = null, errorCode = null }) {
+    if (!["private_telegram","drive"].includes(channel) || !["pending","sent","failed"].includes(status)) throw new TypeError("Invalid delivery receipt.");
+    const rows = await sql`
+      INSERT INTO agent_os.pdf_question_delivery_receipts(
+        batch_id,artifact_id,channel,destination_ref,status,idempotency_key,provider_message_id,error_code,delivered_at
+      ) VALUES (
+        ${batchId}::uuid,${artifactId}::uuid,${channel},${destinationRef},${status},${idempotencyKey},
+        ${providerMessageId},${errorCode},CASE WHEN ${status}='sent' THEN now() ELSE NULL END
+      )
+      ON CONFLICT(idempotency_key) DO UPDATE SET
+        status=EXCLUDED.status,provider_message_id=COALESCE(EXCLUDED.provider_message_id,agent_os.pdf_question_delivery_receipts.provider_message_id),
+        error_code=EXCLUDED.error_code,delivered_at=EXCLUDED.delivered_at
+      RETURNING receipt_id,status,provider_message_id
+    `;
+    return rows[0];
+  }
+
+  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
