@@ -321,6 +321,105 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
   }
 
 
+
+  async function renewLease({ jobId, workerId, leaseSeconds = 300 }) {
+    const lease = Number.isInteger(leaseSeconds) ? Math.max(30, Math.min(1800, leaseSeconds)) : 300;
+    const rows = await sql`
+      UPDATE agent_os.pdf_question_phase_jobs
+      SET lease_until=now() + (${lease} * interval '1 second'), updated_at=now()
+      WHERE job_id=${jobId}::uuid AND status='running' AND lease_owner=${workerId}
+        AND lease_until > now()
+      RETURNING job_id,lease_until
+    `;
+    if (!rows[0]) throw Object.assign(new Error("Job lease could not be renewed; ownership was lost."), { code: "JOB_LEASE_LOST" });
+    return rows[0];
+  }
+
+  async function claimNextFinalization({ workerId, leaseSeconds = 900 } = {}) {
+    if (typeof workerId !== "string" || workerId.length < 3 || workerId.length > 120) throw new TypeError("workerId is invalid.");
+    const lease = Number.isInteger(leaseSeconds) ? Math.max(60, Math.min(1800, leaseSeconds)) : 900;
+    const rows = await sql`
+      WITH candidate AS (
+        SELECT d.document_id
+        FROM agent_os.pdf_question_documents d
+        WHERE (d.status='queued' OR (d.status='running' AND d.updated_at < now() - (${lease} * interval '1 second')))
+          AND COALESCE((d.metadata->>'finalizationAttempts')::integer,0) < 4
+          AND (SELECT COUNT(*) FROM agent_os.pdf_question_pages p
+            JOIN agent_os.pdf_question_phase_jobs j ON j.page_id=p.page_id AND j.phase=4 AND j.status='completed'
+            WHERE p.document_id=d.document_id) = d.page_count
+          AND NOT EXISTS (SELECT 1 FROM agent_os.pdf_question_pages p
+            JOIN agent_os.pdf_question_phase_jobs j ON j.page_id=p.page_id
+            WHERE p.document_id=d.document_id AND j.phase IN (2,3) AND j.status <> 'completed')
+          AND NOT EXISTS (SELECT 1 FROM agent_os.pdf_question_items q
+            WHERE q.document_id=d.document_id AND q.audit_status <> 'verified')
+          AND NOT EXISTS (SELECT 1 FROM agent_os.pdf_question_diagrams g
+            JOIN agent_os.pdf_question_pages p ON p.page_id=g.page_id
+            WHERE p.document_id=d.document_id AND g.verification_status <> 'passed')
+        ORDER BY d.updated_at,d.document_id
+        FOR UPDATE SKIP LOCKED LIMIT 1
+      )
+      UPDATE agent_os.pdf_question_documents d
+      SET status='running',updated_at=now(),
+          metadata=jsonb_set(d.metadata,'{finalizationAttempts}',
+            to_jsonb(COALESCE((d.metadata->>'finalizationAttempts')::integer,0)+1),true)
+      FROM candidate c WHERE d.document_id=c.document_id
+      RETURNING d.document_id
+    `;
+    return rows[0] || null;
+  }
+
+  async function completeFinalization({ documentId, workerId }) {
+    const rows = await sql`
+      UPDATE agent_os.pdf_question_documents
+      SET status='completed',updated_at=now()
+      WHERE document_id=${documentId}::uuid AND status='running'
+      RETURNING batch_id
+    `;
+    if (!rows[0]) throw Object.assign(new Error("Finalization lease was lost before completion."), { code: "FINALIZATION_LEASE_LOST" });
+    await sql`
+      UPDATE agent_os.pdf_question_batches b SET
+        status=CASE WHEN NOT EXISTS (
+          SELECT 1 FROM agent_os.pdf_question_documents d
+          WHERE d.batch_id=b.batch_id AND d.status <> 'completed'
+        ) THEN 'completed' ELSE b.status END,
+        completed_at=CASE WHEN NOT EXISTS (
+          SELECT 1 FROM agent_os.pdf_question_documents d
+          WHERE d.batch_id=b.batch_id AND d.status <> 'completed'
+        ) THEN now() ELSE b.completed_at END,
+        updated_at=now()
+      WHERE b.batch_id=${rows[0].batch_id}::uuid
+    `;
+    return { completed: true };
+  }
+
+  async function releaseFinalization({ documentId, workerId, error }) {
+    const rows = await sql`
+      UPDATE agent_os.pdf_question_documents
+      SET status=CASE WHEN COALESCE((metadata->>'finalizationAttempts')::integer,0) >= 4 THEN 'failed' ELSE 'queued' END,
+          metadata=metadata || jsonb_build_object('finalizationError',jsonb_build_object(
+            'code',${String(error?.code || "FINALIZATION_FAILED").slice(0,100)},
+            'message',${String(error?.message || "Finalization failed").slice(0,500)}
+          )),
+          updated_at=now()
+      WHERE document_id=${documentId}::uuid AND status='running'
+      RETURNING status
+    `;
+    if (!rows[0]) throw Object.assign(new Error("Finalization lease was lost before release."), { code: "FINALIZATION_LEASE_LOST" });
+    return rows[0];
+  }
+
+  async function recoverDeadLetter({ jobId }) {
+    const rows = await sql`
+      UPDATE agent_os.pdf_question_phase_jobs
+      SET status='retry_wait',attempts=0,next_attempt_at=now(),
+          lease_owner=NULL,lease_until=NULL,last_error_code=NULL,last_error_message=NULL,updated_at=now()
+      WHERE job_id=${jobId}::uuid AND status='failed'
+      RETURNING job_id,page_id,phase
+    `;
+    if (!rows[0]) throw Object.assign(new Error("Dead-letter job was not found or is not failed."), { code: "DEAD_LETTER_NOT_FOUND" });
+    return rows[0];
+  }
+
   async function getBatchStatus(batchId) {
     const batches = await sql`SELECT batch_id,batch_key,status,expected_documents,metadata,created_at,updated_at FROM agent_os.pdf_question_batches WHERE batch_id=${batchId}::uuid`;
     if (!batches[0]) return null;
@@ -343,5 +442,5 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return { document: docs[0], questions, diagrams };
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
+  return Object.freeze({ registerBatch, claimNext, renewLease, completeJob, failJob, recoverDeadLetter, claimNextFinalization, completeFinalization, releaseFinalization, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
