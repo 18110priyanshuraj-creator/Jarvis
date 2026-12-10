@@ -66,6 +66,7 @@ export async function runDailyPollLoop({
   env = process.env,
   fetchImpl = fetch,
   now = new Date(),
+  clock = () => new Date(),
   logger = console,
   sqlClient
 } = {}) {
@@ -164,7 +165,7 @@ export async function runDailyPollLoop({
     }
     await db.query("UPDATE jee_automation.poll_publication_jobs SET poll_id=$2,status='sending',updated_at=now() WHERE id=$1", [job.id, pollId]);
 
-    const publishedAt = new Date(now.getTime());
+    const publishedAt = new Date(Math.floor(clock().getTime() / 1000) * 1000);
     const closeDate = Math.floor(publishedAt.getTime() / 1000) + 86400;
     let sent;
     try {
