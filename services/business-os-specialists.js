@@ -23,14 +23,39 @@ export function createBusinessSpecialistAdapters({ handlers = {}, idempotencySto
       if (signal?.aborted) throw abortError(signal);
       return { status: "completed", summary: "A bounded internal plan was prepared.", details: { objective, dependencyCount: Object.keys(dependencies || {}).length } };
     }),
-    research: handlers.research,
+    research: handlers.research || (async ({ untrustedContext, signal }) => {
+      if (signal?.aborted) throw abortError(signal);
+      const candidates = Array.isArray(untrustedContext?.sources) ? untrustedContext.sources.slice(0, 10) : [];
+      const evidence = candidates.flatMap((item) => {
+        try {
+          const url = new URL(String(typeof item === "string" ? item : item?.url || ""));
+          if (url.protocol !== "https:" || url.username || url.password) return [];
+          return [{ title: String(item?.title || "Source").slice(0, 120), url: url.href }];
+        } catch { return []; }
+      });
+      return {
+        status: evidence.length ? "completed" : "needs_review",
+        summary: evidence.length ? "Validated supplied public HTTPS source references; no external fetch was performed." : "No verifiable public source references were supplied.",
+        details: { validatedSourceCount: evidence.length, externalFetchPerformed: false },
+        evidence
+      };
+    }),
     verification: handlers.verification || (async ({ dependencies, signal }) => {
       if (signal?.aborted) throw abortError(signal);
       const results = Object.values(dependencies || {});
       const passed = results.length > 0 && results.every((item) => item && item.status === "completed");
       return { status: passed ? "completed" : "needs_review", summary: passed ? "Dependency outputs passed the structural verification check." : "No complete dependency evidence was available.", verification: { passed, checks: [{ name: "dependency evidence present", passed, evidence: `Checked ${results.length} dependency result(s).` }] } };
     }),
-    quality_assurance: handlers.quality_assurance
+    quality_assurance: handlers.quality_assurance || (async ({ dependencies, signal }) => {
+      if (signal?.aborted) throw abortError(signal);
+      const results = Object.values(dependencies || {});
+      const passed = results.length > 0 && results.every((item) => item && item.status === "completed" && typeof item.summary === "string" && item.summary.length > 0);
+      return {
+        status: passed ? "completed" : "needs_review",
+        summary: passed ? "All supplied dependency results contain completed status and a non-empty summary." : "Quality gate could not verify every dependency result.",
+        verification: { passed, checks: [{ name: "dependency completion and summary", passed, evidence: `Checked ${results.length} dependency result(s).` }] }
+      };
+    })
   };
 
   const adapters = {};
