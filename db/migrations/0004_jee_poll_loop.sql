@@ -10,7 +10,8 @@ ALTER TABLE jee_automation.polls
   ADD COLUMN IF NOT EXISTS delete_status text NOT NULL DEFAULT 'not_scheduled',
   ADD COLUMN IF NOT EXISTS delete_attempts integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS last_delete_error text,
-  ADD COLUMN IF NOT EXISTS schedule_run_key text;
+  ADD COLUMN IF NOT EXISTS schedule_run_key text,
+  ADD COLUMN IF NOT EXISTS question_fingerprint char(64);
 
 DO $$ BEGIN
   ALTER TABLE jee_automation.polls ADD CONSTRAINT polls_delete_status_check
@@ -23,6 +24,9 @@ CREATE INDEX IF NOT EXISTS polls_due_delete_idx
 CREATE UNIQUE INDEX IF NOT EXISTS polls_schedule_run_key_unique
   ON jee_automation.polls(schedule_run_key)
   WHERE schedule_run_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS polls_question_fingerprint_unique
+  ON jee_automation.polls(question_fingerprint)
+  WHERE question_fingerprint IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS jee_automation.poll_syllabi (
   id bigserial PRIMARY KEY,
