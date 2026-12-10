@@ -129,31 +129,59 @@ export function createBusinessOsService({getSql=()=>null,isEnabled=()=>false,now
     if(!task) return null;
     if(!READ_ONLY.has(task.task_type)||task.risk_level!==0||task.permission_level!==0) { const e=new Error("Only registered read-only task handlers can be dispatched.");e.code="TASK_POLICY_BLOCKED";throw e; }
     if(!["PLANNED","QUEUED"].includes(task.status)) { const e=new Error("Task is not in a dispatchable state.");e.code="TASK_STATE_CONFLICT";throw e; }
-    let result;
-    if(task.task_type==="workflow_inventory") {
-      const rows=await sql`SELECT platform,external_id,name,trigger_type,external_status,enabled FROM agent_os.workflow_registry ORDER BY platform,name`;
-      result={evidenceType:"workflow_registry",count:rows.length,workflows:rows};
-    } else if(task.task_type==="system_health") {
-      const rows=await sql`SELECT DISTINCT ON(component_type,component_id) component_type,component_id,status,checked_at,latency_ms,details FROM agent_os.automation_health ORDER BY component_type,component_id,checked_at DESC`;
-      result={evidenceType:"automation_health",count:rows.length,components:rows};
-    } else if(task.task_type==="agent_registry") {
-      const rows=await sql`SELECT agent_key,display_name,capabilities,status,permission_level FROM agent_os.agent_registry ORDER BY agent_key`;
-      result={evidenceType:"agent_registry",count:rows.length,agents:rows};
-    } else {
-      const rows=await sql`SELECT status,COUNT(*)::int AS count FROM agent_os.agent_tasks GROUP BY status ORDER BY status`;
-      result={evidenceType:"agent_task_status_counts",statuses:rows};
-    }
-    const finished=now().toISOString();
+
     const runId=crypto.randomUUID();
-    await sql.transaction([
-      sql`UPDATE agent_os.agent_tasks SET status='COMPLETED',result=${JSON.stringify(result)}::jsonb,updated_at=${finished},completed_at=${finished} WHERE task_id=${taskId}::uuid AND status IN ('PLANNED','QUEUED')`,
-      sql`UPDATE agent_os.task_steps SET status='COMPLETED',outputs=${JSON.stringify(result)}::jsonb,completed_at=${finished} WHERE task_id=${taskId}::uuid AND status IN ('PENDING','RUNNING')`,
-      sql`INSERT INTO agent_os.agent_runs(run_id,task_id,agent_key,attempt_number,status,metadata,started_at,completed_at,duration_ms)
-        VALUES(${runId}::uuid,${taskId}::uuid,${task.assigned_agent_key},1,'COMPLETED',${JSON.stringify({evidenceType:result.evidenceType})}::jsonb,${finished},${finished},0)`,
-      sql`INSERT INTO agent_os.audit_events(actor_type,actor_id,action,resource_type,resource_id,outcome,risk_level,details)
-        VALUES('quality_assurance','read_only_verifier','task_verified','agent_task',${taskId},'success',0,${JSON.stringify({runId,evidenceType:result.evidenceType})}::jsonb)`
-    ]);
-    return {taskId,runId,status:"COMPLETED",result};
+    const started=now().toISOString();
+    const claimed=await sql`
+      WITH claimed AS (
+        UPDATE agent_os.agent_tasks
+        SET status='RUNNING',started_at=COALESCE(started_at,${started}),updated_at=${started}
+        WHERE task_id=${taskId}::uuid AND status IN ('PLANNED','QUEUED')
+        RETURNING task_id,assigned_agent_key
+      ), inserted AS (
+        INSERT INTO agent_os.agent_runs(run_id,task_id,agent_key,attempt_number,status,started_at)
+        SELECT ${runId}::uuid,task_id,assigned_agent_key,1,'RUNNING',${started}
+        FROM claimed
+        RETURNING run_id
+      )
+      SELECT run_id FROM inserted
+    `;
+    if(!claimed.length) { const e=new Error("Task was claimed by another dispatcher or is no longer queued.");e.code="TASK_STATE_CONFLICT";throw e; }
+
+    try {
+      let result;
+      if(task.task_type==="workflow_inventory") {
+        const rows=await sql`SELECT platform,external_id,name,trigger_type,external_status,enabled FROM agent_os.workflow_registry ORDER BY platform,name`;
+        result={evidenceType:"workflow_registry",count:rows.length,workflows:rows};
+      } else if(task.task_type==="system_health") {
+        const rows=await sql`SELECT DISTINCT ON(component_type,component_id) component_type,component_id,status,checked_at,latency_ms,details FROM agent_os.automation_health ORDER BY component_type,component_id,checked_at DESC`;
+        result={evidenceType:"automation_health",count:rows.length,components:rows};
+      } else if(task.task_type==="agent_registry") {
+        const rows=await sql`SELECT agent_key,display_name,capabilities,status,permission_level FROM agent_os.agent_registry ORDER BY agent_key`;
+        result={evidenceType:"agent_registry",count:rows.length,agents:rows};
+      } else {
+        const rows=await sql`SELECT status,COUNT(*)::int AS count FROM agent_os.agent_tasks GROUP BY status ORDER BY status`;
+        result={evidenceType:"agent_task_status_counts",statuses:rows};
+      }
+      const finished=now().toISOString();
+      await sql.transaction([
+        sql`UPDATE agent_os.agent_tasks SET status='COMPLETED',result=${JSON.stringify(result)}::jsonb,updated_at=${finished},completed_at=${finished} WHERE task_id=${taskId}::uuid AND status='RUNNING'`,
+        sql`UPDATE agent_os.task_steps SET status='COMPLETED',outputs=${JSON.stringify(result)}::jsonb,completed_at=${finished} WHERE task_id=${taskId}::uuid AND status IN ('PENDING','RUNNING')`,
+        sql`UPDATE agent_os.agent_runs SET status='COMPLETED',completed_at=${finished},duration_ms=GREATEST(0,(EXTRACT(EPOCH FROM (${finished}::timestamptz-started_at))*1000)::bigint),metadata=${JSON.stringify({evidenceType:result.evidenceType})}::jsonb WHERE run_id=${runId}::uuid`,
+        sql`INSERT INTO agent_os.audit_events(actor_type,actor_id,action,resource_type,resource_id,outcome,risk_level,details)
+          VALUES('quality_assurance','read_only_verifier','task_verified','agent_task',${taskId},'success',0,${JSON.stringify({runId,evidenceType:result.evidenceType})}::jsonb)`
+      ]);
+      return {taskId,runId,status:"COMPLETED",result};
+    } catch(error) {
+      const finished=now().toISOString();
+      await sql.transaction([
+        sql`UPDATE agent_os.agent_tasks SET status='FAILED',error_code='READ_ONLY_HANDLER_FAILED',error_message='Read-only handler failed; no external side effect was attempted.',updated_at=${finished},completed_at=${finished} WHERE task_id=${taskId}::uuid`,
+        sql`UPDATE agent_os.agent_runs SET status='FAILED',error_code='READ_ONLY_HANDLER_FAILED',error_message='Read-only handler failed.',completed_at=${finished} WHERE run_id=${runId}::uuid`,
+        sql`INSERT INTO agent_os.audit_events(actor_type,actor_id,action,resource_type,resource_id,outcome,risk_level,details)
+          VALUES('master_orchestrator','jarvis','read_only_task_failed','agent_task',${taskId},'failure',0,${JSON.stringify({runId,errorName:error?.name||"Error"})}::jsonb)`
+      ]);
+      throw error;
+    }
   }
 
   async function evaluations({persist=false}={}) {
