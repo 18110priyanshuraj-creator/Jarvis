@@ -22,6 +22,8 @@ async function main() {
   if (command) throw new Error("Usage: node scripts/batch-pdf-worker.js | recover-dead-letter <job-uuid> | recover-finalization <document-uuid>");
   const config = validateBatchPdfWorkerConfig(process.env);
   const sql = neon(process.env.AGENT_OS_DATABASE_URL);
+  const schema = await sql`SELECT to_regclass('agent_os.pdf_question_phase_jobs') AS phase_jobs_table, to_regclass('agent_os.pdf_question_documents') AS documents_table`;
+  if (!schema[0]?.phase_jobs_table || !schema[0]?.documents_table) throw Object.assign(new Error("Batch PDF staging schema is missing; apply migration 0003 on the isolated staging branch first."), { code: "WORKER_SCHEMA_MISSING" });
   const queue = createBatchPdfQueue({ sql });
   const pipeline = createBatchPdfPipeline({ queue, adapters: createProductionBatchPdfAdapters({ queue }) });
   const worker = createBatchPdfWorker({
