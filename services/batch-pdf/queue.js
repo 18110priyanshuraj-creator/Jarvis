@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { validateBatchInput } from "./validation.js";
 
 function requireSql(value) {
@@ -12,16 +13,27 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
 
   async function registerBatch(input) {
     const batch = validateBatchInput(input);
+    const manifestHash = crypto.createHash("sha256").update(JSON.stringify(batch.documents)).digest("hex");
+    const existing = await sql`SELECT batch_id, expected_documents, metadata->>'manifestHash' AS manifest_hash
+      FROM agent_os.pdf_question_batches WHERE batch_key=${batch.batchKey}`;
+    if (existing[0]) {
+      if (existing[0].manifest_hash !== manifestHash || Number(existing[0].expected_documents) !== batch.documents.length) {
+        throw Object.assign(new Error("Batch key already exists with a different manifest."), { code: "BATCH_IDEMPOTENCY_CONFLICT" });
+      }
+      return { batchId: existing[0].batch_id, duplicate: true };
+    }
     const statements = [sql`
       INSERT INTO agent_os.pdf_question_batches(batch_key, expected_documents, metadata)
-      VALUES (${batch.batchKey}, ${batch.documents.length}, ${JSON.stringify({ ...batch.metadata, totalPages: batch.totalPages })}::jsonb)
-      ON CONFLICT (batch_key) DO NOTHING RETURNING batch_id
+      VALUES (${batch.batchKey}, ${batch.documents.length}, ${JSON.stringify({ ...batch.metadata, totalPages: batch.totalPages, manifestHash })}::jsonb)
+      ON CONFLICT (batch_key) DO UPDATE SET updated_at=now()
+      WHERE agent_os.pdf_question_batches.metadata->>'manifestHash' = EXCLUDED.metadata->>'manifestHash'
+      RETURNING batch_id
     `];
     for (const doc of batch.documents) {
       statements.push(sql`
         INSERT INTO agent_os.pdf_question_documents(batch_id, source_file_id, source_name, source_sha256, page_count)
         SELECT batch_id, ${doc.fileId}, ${doc.name}, ${doc.sha256}, ${doc.pageCount}
-        FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey}
+        FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey} AND metadata->>'manifestHash' = ${manifestHash}
         ON CONFLICT (batch_id, source_provider, source_file_id) DO NOTHING RETURNING document_id
       `);
       statements.push(sql`
@@ -29,7 +41,7 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
         SELECT document_id, n::smallint
         FROM agent_os.pdf_question_documents
         CROSS JOIN LATERAL generate_series(1, ${doc.pageCount}) AS n
-        WHERE batch_id = (SELECT batch_id FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey})
+        WHERE batch_id = (SELECT batch_id FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey} AND metadata->>'manifestHash' = ${manifestHash})
           AND source_file_id = ${doc.fileId}
         ON CONFLICT (document_id, page_number) DO NOTHING
       `);
@@ -40,7 +52,7 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
         CROSS JOIN LATERAL unnest(ARRAY[1,2,3,4]::smallint[]) AS phase
         WHERE document_id = (
           SELECT document_id FROM agent_os.pdf_question_documents
-          WHERE batch_id = (SELECT batch_id FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey})
+          WHERE batch_id = (SELECT batch_id FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey} AND metadata->>'manifestHash' = ${manifestHash})
             AND source_file_id = ${doc.fileId}
         )
         ON CONFLICT (page_id, phase) DO NOTHING
@@ -48,13 +60,7 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     }
     const results = await sql.transaction(statements);
     const inserted = results?.[0]?.[0]?.batch_id;
-    if (!inserted) {
-      const existing = await sql`SELECT batch_id, expected_documents FROM agent_os.pdf_question_batches WHERE batch_key = ${batch.batchKey}`;
-      if (!existing.length || Number(existing[0].expected_documents) !== batch.documents.length) {
-        throw Object.assign(new Error("Batch key already exists with conflicting metadata."), { code: "BATCH_IDEMPOTENCY_CONFLICT" });
-      }
-      return { batchId: existing[0].batch_id, duplicate: true };
-    }
+    if (!inserted) throw Object.assign(new Error("Batch registration lost an idempotency race."), { code: "BATCH_IDEMPOTENCY_CONFLICT" });
     return { batchId: inserted, duplicate: false, documentCount: batch.documents.length, pageCount: batch.totalPages };
   }
 
@@ -67,6 +73,7 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
         SELECT j.job_id
         FROM agent_os.pdf_question_phase_jobs j
         WHERE j.phase = ${phase}
+          AND (j.phase = 1 OR EXISTS (SELECT 1 FROM agent_os.pdf_question_phase_jobs prev WHERE prev.page_id=j.page_id AND prev.phase=j.phase-1 AND prev.status='completed'))
           AND ((j.status IN ('queued','retry_wait') AND j.next_attempt_at <= now())
             OR (j.status = 'running' AND j.lease_until < now()))
         ORDER BY j.created_at, j.job_id
@@ -85,11 +92,12 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return rows[0] || null;
   }
 
-  async function completeJob({ jobId, workerId, output }) {
+  async function completeJob({ jobId, workerId, output, status = "completed" }) {
+    if (!["completed", "needs_review"].includes(status)) throw new TypeError("Invalid completion status.");
     const safeOutput = JSON.stringify(output ?? {});
     const result = await sql.transaction([
       sql`UPDATE agent_os.pdf_question_phase_jobs
-          SET status='completed', output_checkpoint=${safeOutput}::jsonb,
+          SET status=${status}, output_checkpoint=${safeOutput}::jsonb,
               lease_owner=NULL, lease_until=NULL, updated_at=now()
           WHERE job_id=${jobId}::uuid AND status='running' AND lease_owner=${workerId}
             AND lease_until > now() RETURNING page_id, phase`,
@@ -122,6 +130,83 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return rows[0];
   }
 
+  async function persistExtractedQuestions({ job, questions }) {
+    const context = await getPageContext(job.page_id);
+    if (!context) throw new Error("Page context no longer exists.");
+    const statements = [sql`UPDATE agent_os.pdf_question_items SET audit_status='missing_suspected', updated_at=now() WHERE page_id=${job.page_id}::uuid`];
+    for (const question of questions) {
+      statements.push(sql`
+        INSERT INTO agent_os.pdf_question_items(
+          document_id,page_id,sequence_no,question_label,subquestion_path,question_kind,
+          visual_content,source_region,teacher_annotation_excluded,annotation_review_status,extraction_confidence
+        ) VALUES (
+          ${context.document_id}::uuid,${job.page_id}::uuid,${question.sequenceNo},
+          ${question.questionLabel || null},${question.subquestionPath || []},${question.questionKind},
+          ${JSON.stringify(question.visualContent)}::jsonb,${JSON.stringify(question.sourceRegion)}::jsonb,
+          ${question.teacherAnnotationExcluded},${question.annotationReviewStatus},
+          ${Number.isFinite(question.confidence) ? question.confidence : null}
+        )
+        ON CONFLICT(document_id,sequence_no) DO UPDATE SET
+          page_id=EXCLUDED.page_id,question_label=EXCLUDED.question_label,
+          subquestion_path=EXCLUDED.subquestion_path,question_kind=EXCLUDED.question_kind,
+          visual_content=EXCLUDED.visual_content,source_region=EXCLUDED.source_region,
+          teacher_annotation_excluded=EXCLUDED.teacher_annotation_excluded,
+          annotation_review_status=EXCLUDED.annotation_review_status,
+          extraction_confidence=EXCLUDED.extraction_confidence,audit_status='pending',updated_at=now()
+      `);
+    }
+    statements.push(sql`UPDATE agent_os.pdf_question_pages SET extracted_question_count=${questions.length},updated_at=now() WHERE page_id=${job.page_id}::uuid`);
+    await sql.transaction(statements);
+    return { persisted: questions.length };
+  }
+
+  async function persistDiagrams({ job, diagrams }) {
+    const context = await getPageContext(job.page_id);
+    if (!context) throw new Error("Page context no longer exists.");
+    const statements = [];
+    for (const diagram of diagrams) {
+      statements.push(sql`
+        INSERT INTO agent_os.pdf_question_diagrams(
+          question_id,page_id,source_region,representation_type,vector_content,
+          comparison_method,fidelity_score,retry_count,verification_status,comparison_evidence
+        )
+        VALUES (
+          (SELECT question_id FROM agent_os.pdf_question_items WHERE document_id=${context.document_id}::uuid AND sequence_no=${diagram.questionSequenceNo}),
+          ${job.page_id}::uuid,${JSON.stringify(diagram.sourceRegion)}::jsonb,
+          ${diagram.representationType},${diagram.svg},'registered_visual_similarity',
+          ${diagram.fidelityScore},${diagram.attempts},${diagram.verificationStatus},
+          ${JSON.stringify(diagram.comparisonEvidence)}::jsonb
+        )
+        ON CONFLICT(page_id,source_region) DO UPDATE SET
+          vector_content=EXCLUDED.vector_content,representation_type=EXCLUDED.representation_type,
+          fidelity_score=EXCLUDED.fidelity_score,retry_count=EXCLUDED.retry_count,
+          verification_status=EXCLUDED.verification_status,
+          comparison_evidence=EXCLUDED.comparison_evidence,updated_at=now()
+      `);
+    }
+    if (statements.length) await sql.transaction(statements);
+    return { persisted: statements.length };
+  }
+
+  async function getSequenceContext({ documentId, pageNumber }) {
+    const rows = await sql`
+      SELECT p.page_number, COALESCE(jsonb_agg(jsonb_build_object(
+        'sequenceNo',q.sequence_no,'questionLabel',q.question_label,'subquestionPath',q.subquestion_path,
+        'auditStatus',q.audit_status,'annotationReviewStatus',q.annotation_review_status
+      ) ORDER BY q.sequence_no) FILTER (WHERE q.question_id IS NOT NULL),'[]'::jsonb) AS questions
+      FROM agent_os.pdf_question_pages p
+      LEFT JOIN agent_os.pdf_question_items q ON q.page_id=p.page_id
+      WHERE p.document_id=${documentId}::uuid AND p.page_number BETWEEN ${Math.max(1,pageNumber-1)} AND ${pageNumber+1}
+      GROUP BY p.page_number ORDER BY p.page_number
+    `;
+    return {
+      previousPage: rows.find((x) => Number(x.page_number) === pageNumber - 1) || null,
+      currentPage: rows.find((x) => Number(x.page_number) === pageNumber) || null,
+      nextPage: rows.find((x) => Number(x.page_number) === pageNumber + 1) || null,
+      questions: rows.find((x) => Number(x.page_number) === pageNumber)?.questions || []
+    };
+  }
+
   async function getPageContext(pageId) {
     const rows = await sql`
       SELECT p.page_id,p.page_number,p.checkpoint,d.document_id,d.batch_id,d.source_file_id,d.source_name,d.page_count
@@ -132,5 +217,5 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return rows[0] || null;
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext });
+  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, getSequenceContext });
 }
