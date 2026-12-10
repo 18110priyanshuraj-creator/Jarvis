@@ -428,6 +428,19 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return rows[0];
   }
 
+
+  async function recoverFinalizationDeadLetter({ documentId }) {
+    const rows = await sql`
+      UPDATE agent_os.pdf_question_documents
+      SET status='queued',updated_at=now(),
+          metadata=(metadata - 'finalizationError' - 'finalizationWorkerId' - 'finalizationAttempts')
+      WHERE document_id=${documentId}::uuid AND status='failed'
+      RETURNING document_id
+    `;
+    if (!rows[0]) throw Object.assign(new Error("Finalization dead-letter document was not found or is not failed."), { code: "FINALIZATION_DEAD_LETTER_NOT_FOUND" });
+    return rows[0];
+  }
+
   async function getBatchStatus(batchId) {
     const batches = await sql`SELECT batch_id,batch_key,status,expected_documents,metadata,created_at,updated_at FROM agent_os.pdf_question_batches WHERE batch_id=${batchId}::uuid`;
     if (!batches[0]) return null;
@@ -450,5 +463,5 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return { document: docs[0], questions, diagrams };
   }
 
-  return Object.freeze({ registerBatch, claimNext, renewLease, completeJob, failJob, recoverDeadLetter, claimNextFinalization, renewFinalizationLease, completeFinalization, releaseFinalization, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
+  return Object.freeze({ registerBatch, claimNext, renewLease, completeJob, failJob, recoverDeadLetter, claimNextFinalization, renewFinalizationLease, completeFinalization, releaseFinalization, recoverFinalizationDeadLetter, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
