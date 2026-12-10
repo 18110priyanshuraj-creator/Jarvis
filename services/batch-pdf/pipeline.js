@@ -43,10 +43,12 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
       assertAbort(signal);
       let output;
       if (phase === 1) {
-        const previous = page.checkpoint?.phase1 || {};
+        const sequenceContext = await queue.getSequenceContext({ documentId: doc.document_id, pageNumber: page.page_number });
+        const priorQuestions = sequenceContext.previousPage?.questions || [];
+        const priorMaxSequence = priorQuestions.reduce((max, item) => Math.max(max, Number(item.sequenceNo) || 0), 0);
         const visionResult = await adapters.vision.extractQuestions({
           image: pageImage, pageNumber: page.page_number, documentPageCount: doc.page_count,
-          priorSequenceContext: previous.sequenceContext || null,
+          priorSequenceContext: priorQuestions,
           instructions: {
             sourceMode: "image_only_vision",
             doNotUseOcr: true,
@@ -57,6 +59,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
           }, signal
         });
         const questions = validateExtractedQuestions(visionResult.questions, page.page_number);
+        if (questions.length && questions[0].sequenceNo <= priorMaxSequence) throw Object.assign(new Error("Question sequence must continue after the previous page."), { code: "CROSS_PAGE_SEQUENCE_INVALID" });
         output = { questions, sequenceContext: visionResult.sequenceContext || null, imageEvidence: visionResult.imageEvidence || null };
         await queue.persistExtractedQuestions({ job, questions });
       } else if (phase === 2) {
