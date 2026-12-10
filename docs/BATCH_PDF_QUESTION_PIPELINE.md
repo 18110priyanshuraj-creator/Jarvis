@@ -152,16 +152,16 @@ The worker loads `dotenv/config`. It emits newline-delimited JSON lifecycle even
 Terminal failed phase jobs are not automatically replayed. Inspect the stored error, fix the cause, then use an operator-approved one-job recovery:
 
 ```bash
-BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \\
-AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \\
+BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \
+AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \
 node scripts/batch-pdf-worker.js recover-dead-letter <phase-job-uuid>
 ```
 
 For a document whose finalization exhausted its four attempts:
 
 ```bash
-BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \\
-AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \\
+BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \
+AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \
 node scripts/batch-pdf-worker.js recover-finalization <document-uuid>
 ```
 
