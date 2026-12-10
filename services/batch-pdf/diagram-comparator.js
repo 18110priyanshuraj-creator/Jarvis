@@ -23,7 +23,7 @@ def load(p):
  a=np.asarray(im,dtype=np.float32)/255.0
  # Normalize whiteboard/chalkboard polarity and compare foreground geometry.
  if np.mean(a)<0.5: a=1.0-a
- t=threshold_otsu(a); fg=a<t
+ fg=a<0.80
  return a,fg
 a,fa=load(sys.argv[1]); b,fb=load(sys.argv[2])
 ssim=float(structural_similarity(a,b,data_range=1.0))
