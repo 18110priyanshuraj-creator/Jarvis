@@ -35,6 +35,7 @@ export function validateBatchInput(input) {
 
 export function validateExtractedQuestions(questions, pageNumber) {
   if (!Array.isArray(questions)) throw Object.assign(new TypeError("Vision extraction must return a questions array."), { code: "INVALID_VISION_OUTPUT" });
+  let previousSequence = 0;
   return questions.map((question, index) => {
     if (!question || !Number.isInteger(question.sequenceNo) || question.sequenceNo < 1 ||
         typeof question.questionKind !== "string" || !["typed", "handwritten", "mixed", "unknown"].includes(question.questionKind) ||
@@ -43,6 +44,8 @@ export function validateExtractedQuestions(questions, pageNumber) {
         !["checked_no_solution_scribbles", "excluded_teacher_scribbles", "ambiguous"].includes(question.annotationReviewStatus)) {
       throw Object.assign(new TypeError(`Invalid extracted question at page ${pageNumber}, item ${index + 1}.`), { code: "INVALID_QUESTION_RECORD" });
     }
+    if (question.sequenceNo <= previousSequence) throw Object.assign(new TypeError("Question sequence numbers must be strictly increasing on each page."), { code: "QUESTION_SEQUENCE_INVALID" });
+    previousSequence = question.sequenceNo;
     return { ...question, pageNumber, teacherAnnotationExcluded: question.annotationReviewStatus === "excluded_teacher_scribbles" };
   });
 }
