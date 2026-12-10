@@ -253,6 +253,7 @@ export function createCanaryPromotionExecutor({
     if (!lastKnownGood?.stableVersion) throw errorCode("NO_KNOWN_GOOD_VERSION", "No persisted last-known-good release is available.");
     const beforePermissions = await permissionFingerprint();
     if (typeof beforePermissions !== "string" || beforePermissions.length < 8) throw errorCode("PERMISSION_EVIDENCE_MISSING", "A stable permission fingerprint is required before rollback.");
+    if (lastKnownGood.permissionFingerprint && beforePermissions !== lastKnownGood.permissionFingerprint) throw errorCode("PERMISSION_DRIFT", "Current permissions differ from the persisted last-known-good fingerprint; automatic rollback is blocked.");
     await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
     const afterPermissions = await permissionFingerprint();
     if (typeof afterPermissions !== "string" || beforePermissions !== afterPermissions) throw errorCode("PERMISSION_DRIFT", "Rollback changed permission configuration; manual intervention is required.");
