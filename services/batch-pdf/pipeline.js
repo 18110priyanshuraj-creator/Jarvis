@@ -32,9 +32,9 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
     return queue.registerBatch({ batchKey, documents: inspected, metadata: { ...metadata, ingestionMode: "image_only_no_ocr", totalPages: inspected.reduce((sum, item) => sum + item.pageCount, 0) } });
   }
 
-  async function runOne({ phase, workerId, signal, onClaim } = {}) {
+  async function runOne({ phase, workerId, signal, onClaim, leaseSeconds = 300 } = {}) {
     assertAbort(signal);
-    const job = await queue.claimNext({ phase, workerId });
+    const job = await queue.claimNext({ phase, workerId, leaseSeconds });
     if (!job) return { claimed: false };
     let releaseLease;
     try {
