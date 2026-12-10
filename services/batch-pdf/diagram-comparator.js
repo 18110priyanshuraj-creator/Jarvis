@@ -17,9 +17,9 @@ export async function compareDiagramCrop({sourceCropPng,svg,signal,visionVerifie
 from PIL import Image
 from skimage.metrics import structural_similarity
 from skimage.feature import canny
-from skimage.filters import threshold_otsu
 def load(p):
- im=Image.open(p).convert("L").resize((512,358),Image.Resampling.LANCZOS)
+ im=Image.open(p).convert("RGBA")
+ bg=Image.new("RGBA",im.size,(255,255,255,255)); im=Image.alpha_composite(bg,im).convert("L").resize((512,358),Image.Resampling.LANCZOS)
  a=np.asarray(im,dtype=np.float32)/255.0
  # Normalize whiteboard/chalkboard polarity and compare foreground geometry.
  if np.mean(a)<0.5: a=1.0-a
