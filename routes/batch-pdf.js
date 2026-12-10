@@ -1,6 +1,5 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { validateBatchInput } from "../services/batch-pdf/validation.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BATCH_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/;
@@ -30,7 +29,6 @@ export function createBatchPdfRouter({requireAuth,getQueue,getPipeline,isEnabled
       if(!Array.isArray(documents)||documents.length<1||documents.length>30) return res.status(400).json({error:"Submit between 1 and 30 private Google Drive PDF file references.",code:"INVALID_BATCH_SIZE"});
       const normalized=documents.map((item)=>({fileId:String(item?.fileId||"").trim(),name:String(item?.name||"").trim()}));
       if(normalized.some(x=>!x.fileId||x.fileId.length>256||!x.name||x.name.length>240||!x.name.toLowerCase().endsWith(".pdf"))) return res.status(400).json({error:"Each document needs a Drive fileId and a .pdf filename.",code:"INVALID_DOCUMENT_MANIFEST"});
-      validateBatchInput({batchKey,documents:normalized});
       const result=await getPipeline().enqueueBatch({batchKey,documents:normalized,metadata:{submittedBySession:true}});
       return res.status(result.duplicate?200:202).json(result);
     } catch(error){return respondError(res,error);}
