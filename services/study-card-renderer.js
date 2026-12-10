@@ -203,7 +203,7 @@ export function normalizeStudyCard(input={}) {
     if(!section||typeof section!=="object"||Array.isArray(section)) throw new TypeError("Invalid section at index "+index+".");
     const heading=cleanField(section.heading,70);
     if(!heading) throw new TypeError("Every section needs a heading.");
-    const lines=Array.isArray(section.lines)?section.lines.slice(0,6).map(v=>cleanField(v,240)).filter(Boolean):[];
+    const lines=Array.isArray(section.lines)?section.lines.slice(0,4).map(v=>cleanField(v,240)).filter(Boolean):[];
     if(!lines.length) throw new TypeError("Every section needs at least one content line.");
     return {heading,lines};
   });
@@ -224,10 +224,10 @@ export function renderStudyCard(input={}) {
   rect(pixels,0,0,WIDTH,HEIGHT,COLORS.background);
   rect(pixels,56,56,1488,1888,COLORS.panel);
   rect(pixels,88,88,1424,8,COLORS.accent);
-  drawText(pixels,"JEE STUDY CARD",112,132,4,COLORS.accent,1376);
-  drawText(pixels,card.subject,112,220,4,COLORS.muted,1376);
+  drawText(pixels,"JEE STUDY CARD",112,132,3,COLORS.accent,1376);
+  drawText(pixels,card.subject,112,220,3,COLORS.muted,1376);
   let titleY=300;
-  const title=drawText(pixels,card.title,112,titleY,6,COLORS.white,1376);
+  const title=drawText(pixels,card.title,112,titleY,5,COLORS.white,1376);
   titleY+=Math.max(100,title.height+24);
   if(card.topic) {
     drawText(pixels,card.topic,112,titleY,3,COLORS.accent,1376);
@@ -236,20 +236,20 @@ export function renderStudyCard(input={}) {
   rect(pixels,112,titleY,1376,3,COLORS.line);
   let y=titleY+42;
   for(const section of card.sections) {
-    const heading=drawText(pixels,section.heading,142,y+22,4,COLORS.accent,1280);
-    const headingHeight=Math.max(64,heading.height);
-    rect(pixels,112,y,1376,headingHeight+34,COLORS.panel2);
-    drawText(pixels,section.heading,142,y+22,4,COLORS.accent,1280);
-    y+=headingHeight+58;
+    const heading=drawText(pixels,section.heading,142,y+18,3,COLORS.accent,1280);
+    const headingHeight=Math.max(36,heading.height);
+    rect(pixels,112,y,1376,headingHeight+28,COLORS.panel2);
+    drawText(pixels,section.heading,142,y+18,3,COLORS.accent,1280);
+    y+=headingHeight+42;
     for(const line of section.lines) {
-      const lines=wrapLines(line,58);
+      const lines=wrapLines(line,76);
       for(const wrapped of lines) {
-        rect(pixels,142,y+10,12,12,COLORS.bullet);
-        drawText(pixels,wrapped,180,y,4,COLORS.white,1260);
-        y+=52;
+        rect(pixels,142,y+8,9,9,COLORS.bullet);
+        drawText(pixels,wrapped,180,y,3,COLORS.white,1260);
+        y+=31;
       }
     }
-    y+=26;
+    y+=16;
     if(y>1770) throw new TypeError("Study card content is too long for a single 1600 x 2000 image.");
   }
   rect(pixels,112,1840,1376,2,COLORS.line);
@@ -257,4 +257,4 @@ export function renderStudyCard(input={}) {
   return encodePng(pixels);
 }
 
-export const STUDY_CARD_RENDERER_LIMITS=Object.freeze({width:WIDTH,height:HEIGHT,maxSections:5,maxLinesPerSection:6,maxTotalCharacters:6000,format:"PNG",deterministic:true,externalImageProvider:false});
+export const STUDY_CARD_RENDERER_LIMITS=Object.freeze({width:WIDTH,height:HEIGHT,maxSections:5,maxLinesPerSection:4,maxTotalCharacters:6000,format:"PNG",deterministic:true,externalImageProvider:false});
