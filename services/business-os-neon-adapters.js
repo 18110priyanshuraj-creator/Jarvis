@@ -99,6 +99,17 @@ export function createNeonDeadLetterStore({ sql: sqlInput, now = () => new Date(
     }));
   }
 
+  async function ignore(entry, reason = "Recovery attempt limit exhausted.") {
+    const rows = await sql`
+      UPDATE agent_os.dead_letter_tasks
+      SET status='ignored', resolved_at=${now().toISOString()}::timestamptz,
+          resolution_notes=${String(reason).slice(0, 500)}
+      WHERE dead_letter_id=${entry.deadLetterId}::uuid AND status IN ('open','requeued')
+      RETURNING dead_letter_id
+    `;
+    return rows.length === 1;
+  }
+
   async function remove(entry) {
     const rows = await sql`
       UPDATE agent_os.dead_letter_tasks
@@ -110,7 +121,7 @@ export function createNeonDeadLetterStore({ sql: sqlInput, now = () => new Date(
     return rows.length === 1;
   }
 
-  return Object.freeze({ put, claim, list, remove });
+  return Object.freeze({ put, claim, list, remove, ignore });
 }
 
 export function createNeonCanaryStateStore({ sql: sqlInput, now = () => new Date() } = {}) {
