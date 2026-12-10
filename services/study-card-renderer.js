@@ -193,29 +193,32 @@ function encodePng(pixels) {
 
 export function normalizeStudyCard(input={}) {
   if(!input||typeof input!=="object"||Array.isArray(input)) throw new TypeError("Study card payload must be an object.");
-  const title=cleanField(input.title,120);
-  const subject=cleanField(input.subject||"JEE STUDY",48);
-  const topic=cleanField(input.topic||"",100);
+  const title=cleanField(input.title,120,"title");
+  const subject=cleanField(input.subject||"JEE STUDY",48,"subject");
+  const topic=cleanField(input.topic||"",100,"topic");
   const kind=["formula_sheet","notes","practice_questions"].includes(input.kind)?input.kind:"notes";
   if(!title) throw new TypeError("Study card title is required.");
   if(!Array.isArray(input.sections)||input.sections.length<1||input.sections.length>5) throw new TypeError("Study card must contain 1 to 5 sections.");
   const sections=input.sections.map((section,index)=>{
     if(!section||typeof section!=="object"||Array.isArray(section)) throw new TypeError("Invalid section at index "+index+".");
-    const heading=cleanField(section.heading,70);
+    const heading=cleanField(section.heading,70,"section heading");
     if(!heading) throw new TypeError("Every section needs a heading.");
-    const lines=Array.isArray(section.lines)?section.lines.slice(0,4).map(v=>cleanField(v,240)).filter(Boolean):[];
+    if(!Array.isArray(section.lines)||section.lines.length>4) throw new TypeError("Each section must contain 1 to 4 lines.");
+    const lines=section.lines.map(v=>cleanField(v,240,"section line")).filter(Boolean);
     if(!lines.length) throw new TypeError("Every section needs at least one content line.");
     return {heading,lines};
   });
-  const footer=cleanField(input.footer||"JEE MAIN | PRIVATE STUDY MATERIAL",100);
+  const footer=cleanField(input.footer||"JEE MAIN | PRIVATE STUDY MATERIAL",100,"footer");
   const totalChars=title.length+subject.length+topic.length+sections.reduce((n,s)=>n+s.heading.length+s.lines.join("").length,0);
   if(totalChars>6000) throw new TypeError("Study card content exceeds the 6,000 character limit.");
   return {title,subject,topic,kind,sections,footer};
 }
 
-function cleanField(value,max) {
+function cleanField(value,max,label="field") {
   if(typeof value!=="string") return "";
-  return value.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim().slice(0,max);
+  const normalized=value.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim();
+  if(normalized.length>max) throw new TypeError("Study card "+label+" exceeds "+max+" characters.");
+  return normalized;
 }
 
 export function renderStudyCard(input={}) {
