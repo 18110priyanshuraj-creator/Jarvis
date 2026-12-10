@@ -64,6 +64,45 @@ test("deletes already-absent Telegram messages as successful cleanup", async () 
   assert.equal(calls.some((call) => call.query.includes("finish_poll_deletion($1, true, NULL)")), true);
 });
 
+test("refuses to publish when Gemini repeats a previously used question four times", async () => {
+  let geminiCalls = 0;
+  const db = {
+    query: async (query) => {
+      if (query.includes("claim_due_poll_deletions")) return [];
+      if (query.includes("claim_daily_poll_run")) return [{
+        run: {
+          run_id: 10, schedule_key: "jee-poll-loop:2026-12-11", status: "generating",
+          selected_subjects: ["Physics", "Maths"],
+          topic_snapshot: { Physics: "Kinematics", Maths: "Circle" }
+        }
+      }];
+      if (query.includes("SELECT * FROM jee_automation.poll_publication_jobs")) return [{ id: 300, status: "queued" }];
+      if (query.includes("SELECT question FROM jee_automation.polls")) return [{ question: validPoll.question }];
+      if (query.includes("SELECT id FROM jee_automation.polls WHERE question_fingerprint")) return [{ id: 88 }];
+      if (query.includes("SELECT status FROM jee_automation.poll_publication_jobs")) return [{ status: "failed" }, { status: "failed" }];
+      return [];
+    }
+  };
+  const fetchImpl = async (url) => {
+    if (url.includes("generativelanguage.googleapis.com")) {
+      geminiCalls += 1;
+      return response({ candidates: [{ content: { parts: [{ text: JSON.stringify(validPoll) }] } }] });
+    }
+    throw new Error("Telegram must not be called for duplicate questions");
+  };
+  const result = await runDailyPollLoop({
+    env: {
+      DATABASE_URL: "postgres://test", TELEGRAM_BOT_TOKEN: "test-token",
+      TELEGRAM_OWNER_CHAT_ID: "private-owner", TELEGRAM_CHANNEL_CHAT_ID: "@test-channel",
+      POLL_OWNER_TELEGRAM_ID: "12345", GEMINI_API_KEY: "test-key",
+      JEE_POLL_AUTOPUBLISH_ENABLED: "true"
+    },
+    sqlClient: db, fetchImpl, logger: { error() {} }
+  });
+  assert.equal(geminiCalls, 8);
+  assert.equal(result.published, 0);
+});
+
 test("sends exactly two anonymous quiz polls with 24-hour close dates when explicitly enabled", async () => {
   const now = new Date("2026-12-10T15:00:00.000Z");
   const dbCalls = [];
