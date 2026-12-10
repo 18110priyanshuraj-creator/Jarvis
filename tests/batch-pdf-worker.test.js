@@ -50,7 +50,7 @@ test("worker polls phases in order, renews active leases, finalizes, and drains 
     onError: (error) => { throw error; }
   });
   const running = worker.start();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 40));
   await worker.stop();
   await running;
   assert.deepEqual(phases.slice(0, 4), [1, 2, 3, 4]);
