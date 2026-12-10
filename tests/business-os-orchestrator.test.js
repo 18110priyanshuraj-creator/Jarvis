@@ -145,3 +145,21 @@ test("canary promotion is disabled by default and fails closed on missing eviden
   const canary = createCanaryPromotionExecutor({ adapter: { getState: async () => ({ stableVersion: "v1", activeVersion: "v1" }), setTraffic: async () => {}, saveLastKnownGood: async () => {}, getLastKnownGood: async () => null } });
   await assert.rejects(() => canary.promote({ candidateVersion: "v2", evaluation: { promotionEligible: true, evidenceComplete: true } }), { code: "CANARY_DISABLED" });
 });
+
+test("canary fails closed when permission evidence is missing or drifts", async () => {
+  let permissionHash = "permission-hash-before";
+  let traffic = { stableVersion: "v1", activeVersion: "v1", trafficPercent: 100 };
+  let durable = null;
+  const adapter = {
+    getState: async () => traffic,
+    setTraffic: async (next) => { traffic = { ...traffic, activeVersion: next.version, trafficPercent: next.percent }; },
+    saveLastKnownGood: async (value) => { durable = value; },
+    getLastKnownGood: async () => durable
+  };
+  const noEvidence = createCanaryPromotionExecutor({ enabled: true, adapter });
+  await assert.rejects(() => noEvidence.promote({ candidateVersion: "v2", evaluation: { promotionEligible: true, evidenceComplete: true } }), { code: "PERMISSION_EVIDENCE_MISSING" });
+  const guarded = createCanaryPromotionExecutor({ enabled: true, adapter, permissionFingerprint: async () => permissionHash });
+  await guarded.promote({ candidateVersion: "v2", evaluation: { promotionEligible: true, evidenceComplete: true } });
+  permissionHash = "permission-hash-drifted";
+  await assert.rejects(() => guarded.evaluateAndRollback({ regressionDetected: true }), { code: "PERMISSION_DRIFT" });
+});
