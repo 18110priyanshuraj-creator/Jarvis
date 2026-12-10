@@ -33,7 +33,7 @@ function makeQueue(phaseJob = job()) {
 }
 function adapters(overrides = {}) {
   return {
-    source: { async loadPageImage() { return new Uint8Array([1,2,3]); } },
+    source: { async loadPageImage() { return new Uint8Array(32); } },
     vision: { async extractQuestions() { return { questions: [{
       sequenceNo: 1, questionKind: "typed", visualContent: { lines: ["Find x"] },
       sourceRegion: { x: 0, y: 0, width: 20, height: 10 },
