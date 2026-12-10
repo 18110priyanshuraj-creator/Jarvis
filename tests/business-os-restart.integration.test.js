@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import path from "node:path";
 
 const worker = fileURLToPath(new URL("../scripts/business-os-restart-worker.js", import.meta.url));
 const enabled = Boolean(process.env.AGENT_OS_TEST_DATABASE_URL);
