@@ -47,10 +47,11 @@ function alreadyDeleted(error) {
 
 async function generatePoll({ topic, subject, apiKey, model, fetchImpl, avoidQuestions = [] }) {
   const avoidBlock = avoidQuestions.length
-    ? \`\nPreviously used question stems — do not repeat or lightly paraphrase them:\n\${avoidQuestions.slice(0, 40).map((question, index) => \`\${index + 1}. \${question}\`).join("\n")}\`
+    ? "\nPreviously used question stems — do not repeat or lightly paraphrase them:\n" + avoidQuestions.slice(0, 40).map((question, index) => (index + 1) + ". " + question).join("\n")
     : "";
-  const prompt = \`Create exactly one accurate JEE-level multiple-choice quiz poll for subject \${subject}, topic \${topic}. Return JSON only with keys question, options (2-4 objects with text), correct_option_id (zero-based integer), explanation (<=200 characters), answer_key (private derivation). Independently solve and verify; exactly one option must be correct. If uncertain return answer_key beginning NEEDS_CHECK. Use plain text, no LaTeX. Keep question <=300 characters and each option <=100 characters. The question must be genuinely distinct from every prior stem listed below; change the underlying setup, not merely the wording.\${avoidBlock}\`;
-  const response = await fetchImpl(\`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(model)}:generateContent?key=\${encodeURIComponent(apiKey)}\`, {
+  const prompt = "Create exactly one accurate JEE-level multiple-choice quiz poll for subject " + subject + ", topic " + topic + ". Return JSON only with keys question, options (2-4 objects with text), correct_option_id (zero-based integer), explanation (<=200 characters), answer_key (private derivation). Independently solve and verify; exactly one option must be correct. If uncertain return answer_key beginning NEEDS_CHECK. Use plain text, no LaTeX. Keep question <=300 characters and each option <=100 characters. The question must be genuinely distinct from every prior stem listed below; change the underlying setup, not merely the wording." + avoidBlock;
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+  const response = await fetchImpl(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -59,7 +60,7 @@ async function generatePoll({ topic, subject, apiKey, model, fetchImpl, avoidQue
     })
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error?.message || \`Gemini request failed with HTTP \${response.status}\`);
+  if (!response.ok) throw new Error(payload.error?.message || "Gemini request failed with HTTP " + response.status);
   const raw = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
   if (!raw) throw new Error("Gemini returned empty content");
   return validateQuizPoll(JSON.parse(raw));
