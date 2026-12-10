@@ -128,7 +128,7 @@ Do **not** edit or repurpose the existing live Render service. Create a separate
    ```
 4. Set **Start Command** to:
    ```bash
-   node scripts/batch-pdf-worker.js
+   PATH="$PWD/.venv/bin:$PATH" node scripts/batch-pdf-worker.js
    ```
 5. The repository `apt.txt` declares `poppler-utils`, `librsvg2-bin`, `python3` and `python3-pip` for the PDF toolchain. Confirm these packages are present in the Render build environment before starting the worker.
 6. Set all worker environment variables from the table above. Set `AGENT_OS_DATABASE_URL` to the Neon child branch connection string—not the production branch and never `jarvis-db`. Set `BATCH_PDF_WORKER_ENABLED=true` only after verifying the provider secrets and chat destination.
