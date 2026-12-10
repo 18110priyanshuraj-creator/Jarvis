@@ -20,7 +20,7 @@ export function validateOrchestrationPlan(plan) {
     if (!step || typeof step.id !== "string" || !SAFE_KEY.test(step.id) || ids.has(step.id)) throw new TypeError("Step IDs must be unique safe identifiers.");
     ids.add(step.id);
     if (typeof step.specialist !== "string" || !SAFE_KEY.test(step.specialist)) throw new TypeError("Every step requires a registered specialist key.");
-    if (step.permissionLevel !== 0) throw errorCode("TASK_POLICY_BLOCKED", "Only permission-level zero tasks may run in the autonomous orchestrator.");
+    if (!Number.isInteger(step.permissionLevel ?? 0) || (step.permissionLevel ?? 0) < 0 || (step.permissionLevel ?? 0) > 1) throw errorCode("TASK_POLICY_BLOCKED", "Only permission levels 0-1 are allowed; Level 2 and Level 3 operations are blocked.");
     if (step.timeoutMs != null && (!Number.isInteger(step.timeoutMs) || step.timeoutMs < 100 || step.timeoutMs > MAX_TIMEOUT_MS)) throw new TypeError("Worker timeout must be between 100 and 120000 ms.");
     if (step.maxRetries != null && (!Number.isInteger(step.maxRetries) || step.maxRetries < 0 || step.maxRetries > MAX_RETRIES)) throw new TypeError("Worker retries must be between 0 and 3.");
     if (step.dependsOn != null && (!Array.isArray(step.dependsOn) || step.dependsOn.some((id) => typeof id !== "string"))) throw new TypeError("dependsOn must be an array of step IDs.");
@@ -100,7 +100,8 @@ export function createBusinessOrchestrator({
         await persist({ type: "step.started", taskId, stepId: step.id, attempt: attempt + 1, at: now().toISOString() });
         try {
           const input = {
-            taskId, stepId: step.id, attempt: attempt + 1,
+            taskId, stepId: step.id, attempt: attempt + 1, permissionLevel: step.permissionLevel ?? 0,
+            objective: plan.objective || plan.goal || null,
             dependencies: Object.fromEntries((step.dependsOn || []).map((id) => [id, outputs.get(id)])),
             signal: controller.signal,
             untrustedContext: step.context ?? null
@@ -164,7 +165,7 @@ export function createBusinessOrchestrator({
   }
 
   async function recoverDeadLetters({ limit = 10, maxRecoveryAttempts = 1, timeoutMs = 15_000 } = {}) {
-    const entries = await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
+    const entries = typeof deadLetterStore.claim === "function"\n      ? await deadLetterStore.claim({ limit: boundedInt(limit, 1, 50, 10) })\n      : await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
     const attemptsAllowed = boundedInt(maxRecoveryAttempts, 1, 2, 1);
     const timeout = boundedInt(timeoutMs, 100, MAX_TIMEOUT_MS, 15_000);
     const recovered = [];
@@ -224,13 +225,14 @@ export function createCanaryPromotionExecutor({
     if (typeof beforePermissions !== "string" || beforePermissions.length < 8) throw errorCode("PERMISSION_EVIDENCE_MISSING", "A stable permission fingerprint is required before canary promotion.");
     const current = await adapter.getState();
     if (!current?.stableVersion || !current?.activeVersion) throw errorCode("RELEASE_STATE_INVALID", "Release state is missing stable or active version.");
-    lastKnownGood = { stableVersion: current.stableVersion, activeVersion: current.activeVersion, trafficPercent: current.trafficPercent ?? 100, capturedAt: now().toISOString() };
+    lastKnownGood = { stableVersion: current.stableVersion, activeVersion: current.activeVersion, trafficPercent: current.trafficPercent ?? 100, permissionFingerprint: beforePermissions, capturedAt: now().toISOString() };
     await adapter.saveLastKnownGood(lastKnownGood);
     await adapter.setTraffic({ version: candidateVersion, percent, mode: "canary" });
     const afterPermissions = await permissionFingerprint();
     if (typeof afterPermissions !== "string" || beforePermissions !== afterPermissions) {
       await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
       const rollbackPermissions = await permissionFingerprint();
+      if (typeof adapter.recordRollback === "function") await adapter.recordRollback({ candidateVersion, restoredVersion: lastKnownGood.stableVersion, reason: "PERMISSION_DRIFT", permissionFingerprint: beforePermissions, permissionUnchanged: rollbackPermissions === beforePermissions });
       await persist({ type: "canary.permission_drift_rollback", candidateVersion, rollbackPermissionsUnchanged: rollbackPermissions === beforePermissions, at: now().toISOString() });
       throw errorCode("PERMISSION_DRIFT", "Canary was rolled back because permission configuration changed.");
     }
@@ -247,6 +249,7 @@ export function createCanaryPromotionExecutor({
     await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
     const afterPermissions = await permissionFingerprint();
     if (typeof afterPermissions !== "string" || beforePermissions !== afterPermissions) throw errorCode("PERMISSION_DRIFT", "Rollback changed permission configuration; manual intervention is required.");
+    if (typeof adapter.recordRollback === "function") await adapter.recordRollback({ candidateVersion: lastKnownGood.candidateVersion || null, restoredVersion: lastKnownGood.stableVersion, reason: String(reason).slice(0, 120), permissionFingerprint: beforePermissions, permissionUnchanged: afterPermissions === beforePermissions });
     await persist({ type: "canary.rolled_back", restoredVersion: lastKnownGood.stableVersion, reason: String(reason).slice(0, 120), at: now().toISOString() });
     return { status: "ROLLED_BACK", restoredVersion: lastKnownGood.stableVersion, permissionExpansion: false };
   }
