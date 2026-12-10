@@ -47,6 +47,7 @@ export function createBatchPdfWorker({
 } = {}) {
   if (!queue || typeof queue.renewLease !== "function" ||
       typeof queue.claimNextFinalization !== "function" ||
+      typeof queue.renewFinalizationLease !== "function" ||
       typeof queue.completeFinalization !== "function" ||
       typeof queue.releaseFinalization !== "function") {
     throw new TypeError("Worker requires a queue with lease and finalization methods.");
@@ -72,7 +73,7 @@ export function createBatchPdfWorker({
       onClaim: async (job) => {
         let renewing = false;
         let leaseLost = false;
-        const intervalMs = Math.max(10000, Math.floor(config.leaseSeconds * 1000 / 3));
+        const intervalMs = Math.max(5, Math.min(config.heartbeatIntervalMs || Math.floor(config.leaseSeconds * 1000 / 3), Math.floor(config.leaseSeconds * 1000 / 2)));
         const timer = setInterval(async () => {
           if (renewing || leaseLost) return;
           renewing = true;
@@ -102,6 +103,16 @@ export function createBatchPdfWorker({
     const workerId = `${config.workerId}-finalize-${slot}`.slice(0, 120);
     const claim = await queue.claimNextFinalization({ workerId, leaseSeconds: config.leaseSeconds });
     if (!claim) return false;
+    let renewing = false;
+    let leaseLost = false;
+    const heartbeat = setInterval(async () => {
+      if (renewing || leaseLost) return;
+      renewing = true;
+      try { await queue.renewFinalizationLease({ documentId: claim.document_id, workerId }); }
+      catch (error) { leaseLost = true; await onError(Object.assign(new Error("Finalization lease was lost."), { code: "FINALIZATION_LEASE_LOST", cause: error }), { documentId: claim.document_id }); }
+      finally { renewing = false; }
+    }, Math.max(5, Math.floor(config.leaseSeconds * 1000 / 3)));
+    heartbeat.unref?.();
     try {
       await pipeline.finalizeDocument({ documentId: claim.document_id });
       await queue.completeFinalization({ documentId: claim.document_id, workerId });
@@ -109,6 +120,8 @@ export function createBatchPdfWorker({
     } catch (error) {
       await queue.releaseFinalization({ documentId: claim.document_id, workerId, error });
       await onError(error, { documentId: claim.document_id, workerId, phase: "delivery" });
+    } finally {
+      clearInterval(heartbeat);
     }
     return true;
   }
