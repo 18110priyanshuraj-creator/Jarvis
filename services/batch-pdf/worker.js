@@ -70,6 +70,7 @@ export function createBatchPdfWorker({
       phase,
       workerId,
       signal: taskController.signal,
+      leaseSeconds: config.leaseSeconds,
       onClaim: async (job) => {
         let renewing = false;
         let leaseLost = false;
@@ -105,16 +106,17 @@ export function createBatchPdfWorker({
     if (!claim) return false;
     let renewing = false;
     let leaseLost = false;
+    const finalizeController = new AbortController();
     const heartbeat = setInterval(async () => {
       if (renewing || leaseLost) return;
       renewing = true;
       try { await queue.renewFinalizationLease({ documentId: claim.document_id, workerId }); }
-      catch (error) { leaseLost = true; await onError(Object.assign(new Error("Finalization lease was lost."), { code: "FINALIZATION_LEASE_LOST", cause: error }), { documentId: claim.document_id }); }
+      catch (error) { leaseLost = true; finalizeController.abort(Object.assign(new Error("Finalization lease was lost."), { code: "FINALIZATION_LEASE_LOST", cause: error })); await onError(finalizeController.signal.reason, { documentId: claim.document_id }); }
       finally { renewing = false; }
     }, Math.max(5, Math.floor(config.leaseSeconds * 1000 / 3)));
     heartbeat.unref?.();
     try {
-      await pipeline.finalizeDocument({ documentId: claim.document_id });
+      await pipeline.finalizeDocument({ documentId: claim.document_id, signal: finalizeController.signal });
       await queue.completeFinalization({ documentId: claim.document_id, workerId });
       await onEvent({ type: "document.delivered", documentId: claim.document_id, workerId });
     } catch (error) {
