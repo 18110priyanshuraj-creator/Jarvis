@@ -51,12 +51,13 @@ export function createNeonDeadLetterStore({ sql: sqlInput, now = () => new Date(
     return rows[0];
   }
 
-  async function claim({ limit = 10 } = {}) {
+  async function claim({ limit = 10, leaseSeconds = 300 } = {}) {
     const size = bounded(limit, 1, 50, 10);
+    const lease = bounded(leaseSeconds, 1, 3600, 300);
     const rows = await sql`
       WITH picked AS (
         SELECT dead_letter_id FROM agent_os.dead_letter_tasks
-        WHERE status IN ('open','requeued')
+        WHERE status='open' OR (status='requeued' AND last_failed_at < now() - (${lease} * INTERVAL '1 second'))
         ORDER BY last_failed_at ASC
         LIMIT ${size}
         FOR UPDATE SKIP LOCKED
