@@ -29,7 +29,7 @@ a,fa=load(sys.argv[1]); b,fb=load(sys.argv[2])
 ssim=float(structural_similarity(a,b,data_range=1.0))
 ea=canny(fa.astype(float),sigma=1.2); eb=canny(fb.astype(float),sigma=1.2)
 inter=np.logical_and(ea,eb).sum(); union=np.logical_or(ea,eb).sum()
-iou=float(inter/union) if union else 1.0
+iou=float(inter/union) if union else 0.0
 # SSIM + edge IoU deliberately conservative; either severe structural or geometry mismatch depresses score.
 score=max(0.0,min(1.0,0.55*ssim+0.45*iou))
 print(json.dumps({"fidelityScore":score,"method":"foreground_ssim_edge_iou","evidence":{"ssim":ssim,"edgeIoU":iou,"weights":{"ssim":0.55,"edgeIoU":0.45}}}))
