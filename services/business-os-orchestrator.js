@@ -164,20 +164,34 @@ export function createBusinessOrchestrator({
     return { taskId, status, steps, outputs: Object.fromEntries(outputs), fatalCode: fatal?.code || null, concurrencyLimit: parallelism };
   }
 
-  async function recoverDeadLetters({ limit = 10 } = {}) {
+  async function recoverDeadLetters({ limit = 10, maxRecoveryAttempts = 1, timeoutMs = 15_000 } = {}) {
     const entries = await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
+    const attemptsAllowed = boundedInt(maxRecoveryAttempts, 1, 2, 1);
+    const timeout = boundedInt(timeoutMs, 100, MAX_TIMEOUT_MS, 15_000);
     const recovered = [];
     for (const entry of entries) {
       const worker = specialists[entry.specialist];
-      if (!entry.recoverable || typeof worker !== "function") continue;
-      try {
-        const result = await worker({ taskId: entry.taskId, stepId: entry.stepId, attempt: (entry.attempts || 0) + 1, dependencies: {}, signal: new AbortController().signal, recovery: true });
-        await deadLetterStore.remove(entry);
-        await persist({ type: "step.recovered", taskId: entry.taskId, stepId: entry.stepId });
-        recovered.push({ taskId: entry.taskId, stepId: entry.stepId, status: "RECOVERED", result });
-      } catch {
-        recovered.push({ taskId: entry.taskId, stepId: entry.stepId, status: "STILL_FAILED" });
+      if (!entry.recoverable || typeof worker !== "function" || (entry.recoveryAttempts || 0) >= attemptsAllowed) continue;
+      let success = false;
+      for (let attempt = 1; attempt <= attemptsAllowed; attempt += 1) {
+        const controller = new AbortController();
+        try {
+          const result = await withTimeout(Promise.resolve().then(() => worker({
+            taskId: entry.taskId, stepId: entry.stepId, attempt: (entry.attempts || 0) + attempt,
+            dependencies: {}, signal: controller.signal, recovery: true
+          })), timeout, controller);
+          await deadLetterStore.remove(entry);
+          await persist({ type: "step.recovered", taskId: entry.taskId, stepId: entry.stepId, recoveryAttempt: attempt });
+          recovered.push({ taskId: entry.taskId, stepId: entry.stepId, status: "RECOVERED", result });
+          success = true;
+          break;
+        } catch (error) {
+          entry.recoveryAttempts = (entry.recoveryAttempts || 0) + 1;
+          await deadLetterStore.put({ ...entry, recoveryAttempts: entry.recoveryAttempts, lastRecoveryError: error?.code || "RECOVERY_FAILED" });
+          if (attempt < attemptsAllowed) await sleep(Math.min(maxBackoffMs, baseBackoffMs * (2 ** (attempt - 1))) * (0.5 + random()));
+        }
       }
+      if (!success) recovered.push({ taskId: entry.taskId, stepId: entry.stepId, status: "STILL_FAILED", recoveryAttempts: entry.recoveryAttempts || 0 });
     }
     return { examined: entries.length, recovered };
   }
