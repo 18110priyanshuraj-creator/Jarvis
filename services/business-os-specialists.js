@@ -2,7 +2,11 @@ import { specialistIdempotencyKey } from "./business-os-neon-adapters.js";
 
 const MAX_PERMISSION_LEVEL = 1;
 const KEYS = new Set(["planning", "research", "verification", "quality_assurance"]);
-const abortError = (signal) => signal?.reason || Object.assign(new Error("Specialist operation was cancelled."), { code: "TASK_CANCELLED" });
+const abortError = (signal) => {
+  const reason = signal?.reason;
+  if (typeof reason?.code === "string") return reason;
+  return Object.assign(new Error("Specialist operation was cancelled."), { code: "TASK_CANCELLED", cause: reason });
+};
 
 function assertPermission(level) {
   if (!Number.isInteger(level) || level < 0 || level > MAX_PERMISSION_LEVEL) {
