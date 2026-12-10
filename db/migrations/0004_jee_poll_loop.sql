@@ -88,6 +88,9 @@ CREATE TABLE IF NOT EXISTS jee_automation.poll_publication_jobs (
   CONSTRAINT poll_publication_jobs_status_check
     CHECK (status IN ('queued','generating','sending','uncertain','ready','published','failed','cancelled'))
 );
+ALTER TABLE jee_automation.poll_publication_jobs DROP CONSTRAINT IF EXISTS poll_publication_jobs_status_check;
+ALTER TABLE jee_automation.poll_publication_jobs ADD CONSTRAINT poll_publication_jobs_status_check
+  CHECK (status IN ('queued','generating','sending','uncertain','ready','published','failed','cancelled'));
 CREATE INDEX IF NOT EXISTS poll_publication_jobs_due_idx
   ON jee_automation.poll_publication_jobs(status, created_at);
 
