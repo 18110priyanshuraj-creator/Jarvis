@@ -164,10 +164,10 @@ export function createBusinessOrchestrator({
     return { taskId, status, steps, outputs: Object.fromEntries(outputs), fatalCode: fatal?.code || null, concurrencyLimit: parallelism };
   }
 
-  async function recoverDeadLetters({ limit = 10, maxRecoveryAttempts = 1, timeoutMs = 15_000 } = {}) {
+  async function recoverDeadLetters({ limit = 10, maxRecoveryAttempts = 1, timeoutMs = 15_000, leaseSeconds = 300 } = {}) {
     const usesAtomicClaim = typeof deadLetterStore.claim === "function";
     const entries = usesAtomicClaim
-      ? await deadLetterStore.claim({ limit: boundedInt(limit, 1, 50, 10) })
+      ? await deadLetterStore.claim({ limit: boundedInt(limit, 1, 50, 10), leaseSeconds: boundedInt(leaseSeconds, 1, 3600, 300) })
       : await deadLetterStore.list({ limit: boundedInt(limit, 1, 50, 10) });
     const attemptsAllowed = boundedInt(maxRecoveryAttempts, 1, 2, 1);
     const timeout = boundedInt(timeoutMs, 100, MAX_TIMEOUT_MS, 15_000);
