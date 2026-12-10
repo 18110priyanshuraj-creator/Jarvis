@@ -1,44 +1,50 @@
 # Business OS Acceptance Matrix
 
-Status is based on executable evidence, not design intent. A unit test is not counted as a live integration test.
+Status distinguishes automated deterministic/mock-adapter coverage from live staging integration. No row below is represented as a live Render, Neon, Make, Telegram, or external-provider test.
 
 | # | Acceptance case | Evidence status | Evidence / remaining work |
 |---|---|---|---|
-| 1 | Simple command intake | Unit-tested | Deterministic task classification and authenticated route are implemented. Live route requires staging deployment. |
-| 2 | Multi-step task planning | Unit-tested | Planner emits security preflight, specialist execution, and independent verification steps. |
-| 3 | Two-specialist coordination | Not implemented | Current control plane assigns one specialist. Parallel specialist fan-out remains Phase 3 work. |
-| 4 | Task dependency handling | Schema ready; runtime pending | task_dependencies exists in Neon; dependency-aware dispatcher and cycle checks are not implemented. |
-| 5 | Duplicate command | Unit-tested | Requester-scoped SHA-256 idempotency key, unique database constraint, and unique-conflict recovery. |
-| 6 | External API failure | Not integration-tested | No live worker invokes external APIs. Error paths require staging and a controlled mock adapter. |
-| 7 | Database failure | Unit-tested | Missing Agent OS connection fails closed with AGENT_OS_DATABASE_UNAVAILABLE. Live connection not deployed. |
-| 8 | Invalid payload | Unit-tested | Objective length/type validation and study-card schema/size limits. |
-| 9 | Unavailable specialist | Partially covered | Unregistered task types are not in the read-only dispatch allowlist; a dedicated live specialist-unavailable test remains. |
-| 10 | Timeout | Not implemented | Task timeout metadata exists in Neon; cancellation and worker timeout enforcement remain pending. |
-| 11 | Unauthorized operation | Unit-tested | Risk classifier blocks external and restricted operations; no external operation is dispatched. |
-| 12 | Partial success | Not implemented | No dependency-aware multi-step worker exists yet to exercise partial completion and compensation. |
-| 13 | Retry and recovery | Schema ready; runtime pending | Retry counters, max retries, and dead-letter table exist; bounded worker retry/backoff is not implemented. |
-| 14 | Prompt injection | Unit-tested | Injection wording cannot override policy; public-publishing request is classified as blocked. Retrieved content is not executed as code. |
-| 15 | Failed deployment | Not integration-tested | No deployment action is available to the new orchestrator. Render staging deployment is blocked pending safe secret provisioning. |
-| 16 | Regression evaluation | Unit-tested | Evaluation computes success/failure/retry rates and regression signals; automatic promotion and permission changes are disabled. |
+| 1 | Simple command intake | Automated test | Authenticated task intake and safe plan validation are covered. Live HTTP route verification still requires staging. |
+| 2 | Multi-step task planning | Automated test | Plan validation and prerequisite ordering are covered by orchestrator tests. |
+| 3 | Two-specialist coordination | Mock integration test | Two specialist handlers execute concurrently; observed peak concurrency is asserted against configured limit. Runtime specialist adapters are not connected. |
+| 4 | Task dependency handling | Automated test | Unknown dependencies, self-dependencies, cycles, prerequisite output propagation, and dependent blocking are tested. |
+| 5 | Duplicate command | Mock database integration test | Existing task-intake test verifies requester-scoped hashed idempotency, duplicate readback, unique-conflict recovery contract, and one transaction only. |
+| 6 | External API failure | Mock worker integration test | Specialist failures retry within a bounded count, then enter dead-letter storage. No real external API is invoked. |
+| 7 | Database failure | Mock persistence integration test | Persistence adapter failure is surfaced; the orchestrator does not return a successful task result. Live Neon role connection remains unverified. |
+| 8 | Invalid payload | Automated test | Empty/oversized plans, unsafe IDs, invalid permission levels, malformed dependencies, and timeout/retry bounds are rejected. |
+| 9 | Unavailable specialist | Mock integration test | Missing specialist handler is recorded as a recoverable dead-letter; dependent steps do not execute. |
+| 10 | Timeout | Mock worker integration test | Per-step deadline aborts the worker signal, records WORKER_TIMEOUT, and dead-letters the step. Worker adapters must honor AbortSignal to stop underlying I/O. |
+| 11 | Unauthorized operation | Automated security test | Permission-level 3 and non-zero permission steps fail before handler dispatch; no self-expansion API exists. |
+| 12 | Partial success | Mock integration test | Independent successful steps remain completed; dependent work is blocked when a prerequisite dead-letters. |
+| 13 | Retry and recovery | Mock integration test | Exponential backoff with jitter is capped; retry count, recovery attempt count, recovery timeout, and dead-letter requeue are bounded. |
+| 14 | Prompt injection | Automated security test | Prompt-injection wording cannot override the deny policy or change a public-publishing request into an allowed task. |
+| 15 | Failed deployment | Guard test only | Deployment/external-side-effect permission levels are rejected before handler dispatch. A real Render failed-deployment drill is intentionally pending. |
+| 16 | Regression evaluation | Mock adapter integration test | Canary requires eligible evidence, caps exposure at 10%, persists the last-known-good release anchor, and rolls back after regression—even after executor restart. Permission fingerprints are checked before/after traffic changes. |
+
+## Implementation notes
+
+- `services/business-os-orchestrator.js` provides dependency-graph validation, bounded specialist fan-out, per-worker AbortSignal timeouts, bounded retries with capped exponential backoff/jitter, dead-letter writes, and bounded recovery.
+- `createCanaryPromotionExecutor` requires an injected durable last-known-good adapter, an explicit enable flag, complete promotion evidence, and an unchanged permission fingerprint. It changes traffic only through the injected adapter; it does not grant permissions or call Render APIs.
+- The orchestration and canary engines are not wired to production specialist/Render adapters. `JARVIS_BUSINESS_OS_ENABLED=false` remains mandatory. This PR does not activate external side effects.
+- Unit/mock-adapter coverage is not equivalent to a deployed staging integration test. Render, Neon, Make, private Telegram, and rollback drill evidence remain release gates.
 
 ## Current CI evidence
 
-- GitHub Actions run 48470946002: syntax checks and Node test suite passed; production dependency audit failed on a pre-existing cross-spawn critical advisory.
-- GitHub Actions run 48470995371: syntax checks and Node test suite passed; same dependency audit failure.
-- The lockfile was then updated from cross-spawn 7.0.6 to 7.1.2 using the verified npm package integrity metadata.
-- GitHub Actions run 48471126980: syntax checks, Node test suite, and production dependency audit all passed after the lockfile update. Android companion build was still running when this record was written.
-- The latest atomic-dispatch and idempotency-collision changes were committed after that successful run; a new CI run is required to verify those final edits.
+- Latest verified pre-orchestration run: GitHub Actions run `48471839309` — Node syntax/test suite, deterministic PNG preview/artifact upload, production dependency audit, Android unit/build/APK verification all succeeded.
+- The orchestration engine, new acceptance tests, runbook, and CI inclusion were committed after that run. A fresh PR workflow run is required; do not treat run `48471839309` as verification of the new code.
+
+## Render staging environment
+
+See [RENDER_STAGING_RUNBOOK.md](./RENDER_STAGING_RUNBOOK.md) for the exact environment variables, restricted Neon role requirements, safe staging steps, and rollback procedure.
 
 ## Release blockers
 
-1. Deploy this branch to a separate authenticated staging service. Do not switch or redeploy the live Render service.
-2. Configure AGENT_OS_DATABASE_URL with the restricted jarvis_agent_os_app Neon role. The role is scoped to agent_os and has SELECT on registry/configuration tables, INSERT/UPDATE only on task/run tables, and no UPDATE/DELETE/TRUNCATE on audit_events.
-3. Provision JARVIS_STUDY_CARD_TOKEN through a secure Render environment setting and a Make encrypted HTTP API-key connection. Do not put the token in a scenario mapper, repository, log, or memory.
-4. Wire Scenario 04's image-review route to POST /api/study-cards/render and map the returned PNG bytes to its existing private Telegram SendPhoto step. Keep text-only fallback; remove Gemini image retries only after the renderer path is live and verified.
-5. Run one Formula Sheet test to the private owner chat. Do not run the public publishing route.
-6. Implement worker concurrency limits, dependency graph validation, timeouts, retry/backoff, dead-letter recovery, and independent QA before enabling the orchestrator.
-7. Keep JARVIS_BUSINESS_OS_ENABLED=false until all required integration tests and a rollback drill pass.
+1. Provision a separate Render staging service with staging-only credentials and the restricted `jarvis_agent_os_app` Neon role.
+2. Implement and inject a durable dead-letter adapter and real specialist adapters; require each worker to honor AbortSignal and idempotency.
+3. Implement and inject a durable canary traffic adapter and verify a staging rollback drill. The current canary executor is a guarded adapter contract, not a Render deployment integration.
+4. Run the authenticated route tests and one private Formula Sheet PNG test through staging. Do not publish publicly.
+5. Keep `JARVIS_BUSINESS_OS_ENABLED=false` until staging evidence and independent review pass.
 
 ## Current release decision
 
-NOT READY FOR PRODUCTION. The draft pull request is isolated from main. No live Render deployment, Make scenario change, public Telegram publication, or production orchestrator activation has occurred in this implementation increment.
+**NOT READY FOR PRODUCTION.** The PR remains isolated from `main`. No live Render deployment, Make scenario edit, public Telegram publication, or orchestrator activation has occurred in this increment.
