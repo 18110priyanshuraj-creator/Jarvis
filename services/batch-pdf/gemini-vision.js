@@ -69,7 +69,24 @@ export function createGeminiVisionAdapter({ fetchImpl = fetch } = {}) {
         return new Uint8Array(await readFile(dst));
       } finally { await rm(dir, { recursive: true, force: true }); }
     },
-    async verifyDiagram({ sourceCropPng, renderedPng, svg, signal }) {\n      const model = process.env.GEMINI_VISION_MODEL || "gemini-2.5-flash";\n      const response = await fetchImpl(`${endpoint}${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey())}`, {\n        method: "POST", headers: { "content-type": "application/json" }, signal,\n        body: JSON.stringify({ contents: [{ role: "user", parts: [\n          { text: `Compare the original cropped physics diagram with the reconstructed rendering. Judge topology, angles, lengths/relative proportions, arrows, labels, intersections and connectivity. Ignore color/background and minor antialiasing. Return a conservative semantic similarity score from 0 to 1; any material geometry or label mismatch must score below 0.90. SVG: ${svg.slice(0, 12000)}` },\n          { inlineData: { mimeType: "image/png", data: Buffer.from(sourceCropPng).toString("base64") } },\n          { inlineData: { mimeType: "image/png", data: Buffer.from(renderedPng).toString("base64") } }\n        ] }], generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", required: ["score", "findings"], properties: { score: { type: "NUMBER" }, findings: { type: "ARRAY", items: { type: "STRING" } } } }, temperature: 0.1 } })\n      });\n      const body = await response.json().catch(() => ({}));\n      if (!response.ok) throw Object.assign(new Error(`Gemini diagram verification HTTP ${response.status}`), { code: "GEMINI_VERIFIER_FAILED" });\n      const raw = body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");\n      let result; try { result = JSON.parse(raw || ""); } catch { throw Object.assign(new Error("Gemini diagram verification returned malformed JSON."), { code: "GEMINI_VERIFIER_FAILED" }); }\n      if (!Number.isFinite(result.score) || result.score < 0 || result.score > 1 || !Array.isArray(result.findings)) throw Object.assign(new Error("Gemini diagram verification returned an invalid result."), { code: "GEMINI_VERIFIER_FAILED" });\n      return result;\n    },\n    async auditCompleteness({ pageImage, pageNumber, pageCount, questions, previousPage, nextPage, checks, signal }) {
+    async verifyDiagram({ sourceCropPng, renderedPng, svg, signal }) {
+      const model = process.env.GEMINI_VISION_MODEL || "gemini-2.5-flash";
+      const response = await fetchImpl(`${endpoint}${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey())}`, {
+        method: "POST", headers: { "content-type": "application/json" }, signal,
+        body: JSON.stringify({ contents: [{ role: "user", parts: [
+          { text: `Compare the original cropped physics diagram with the reconstructed rendering. Judge topology, angles, lengths/relative proportions, arrows, labels, intersections and connectivity. Ignore color/background and minor antialiasing. Return a conservative semantic similarity score from 0 to 1; any material geometry or label mismatch must score below 0.90. SVG: ${svg.slice(0, 12000)}` },
+          { inlineData: { mimeType: "image/png", data: Buffer.from(sourceCropPng).toString("base64") } },
+          { inlineData: { mimeType: "image/png", data: Buffer.from(renderedPng).toString("base64") } }
+        ] }], generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", required: ["score", "findings"], properties: { score: { type: "NUMBER" }, findings: { type: "ARRAY", items: { type: "STRING" } } } }, temperature: 0.1 } })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw Object.assign(new Error(`Gemini diagram verification HTTP ${response.status}`), { code: "GEMINI_VERIFIER_FAILED" });
+      const raw = body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");
+      let result; try { result = JSON.parse(raw || ""); } catch { throw Object.assign(new Error("Gemini diagram verification returned malformed JSON."), { code: "GEMINI_VERIFIER_FAILED" }); }
+      if (!Number.isFinite(result.score) || result.score < 0 || result.score > 1 || !Array.isArray(result.findings)) throw Object.assign(new Error("Gemini diagram verification returned an invalid result."), { code: "GEMINI_VERIFIER_FAILED" });
+      return result;
+    },
+    async auditCompleteness({ pageImage, pageNumber, pageCount, questions, previousPage, nextPage, checks, signal }) {
       return call({
         image: pageImage, signal, fetchImpl,
         prompt: `Audit page ${pageNumber}/${pageCount} against adjacent-page ledger. Checks: ${(checks || []).join(",")}. Current: ${JSON.stringify(questions)}; previous: ${JSON.stringify(previousPage)}; next: ${JSON.stringify(nextPage)}. Mark verified only with affirmative evidence of completeness; otherwise needs_review.`,
