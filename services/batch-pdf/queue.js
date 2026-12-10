@@ -322,16 +322,16 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
 
 
   async function getBatchStatus(batchId) {
-    const batches = await sql\`SELECT batch_id,batch_key,status,expected_documents,metadata,created_at,updated_at FROM agent_os.pdf_question_batches WHERE batch_id=\${batchId}::uuid\`;
+    const batches = await sql`SELECT batch_id,batch_key,status,expected_documents,metadata,created_at,updated_at FROM agent_os.pdf_question_batches WHERE batch_id=${batchId}::uuid`;
     if (!batches[0]) return null;
-    const documents = await sql\`SELECT d.document_id,d.source_name,d.page_count,d.status,
+    const documents = await sql`SELECT d.document_id,d.source_name,d.page_count,d.status,
       COUNT(*) FILTER (WHERE j.status='completed') AS completed_jobs,
       COUNT(*) FILTER (WHERE j.status='needs_review') AS review_jobs,
       COUNT(*) FILTER (WHERE j.status='failed') AS failed_jobs,COUNT(*) AS total_jobs
       FROM agent_os.pdf_question_documents d
       LEFT JOIN agent_os.pdf_question_pages p ON p.document_id=d.document_id
       LEFT JOIN agent_os.pdf_question_phase_jobs j ON j.page_id=p.page_id
-      WHERE d.batch_id=\${batchId}::uuid GROUP BY d.document_id ORDER BY d.created_at,d.document_id\`;
+      WHERE d.batch_id=${batchId}::uuid GROUP BY d.document_id ORDER BY d.created_at,d.document_id`;
     return { batch: batches[0], documents };
   }
 
