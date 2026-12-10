@@ -40,6 +40,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
       const page = job.page;
       const doc = job.document;
       const pageImage = await adapters.source.loadPageImage({ document: doc, pageNumber: page.page_number, signal });
+      if (!(pageImage instanceof Uint8Array) || pageImage.byteLength < 16 || pageImage.byteLength > 20 * 1024 * 1024) throw Object.assign(new Error("Rasterized page image is missing or exceeds the 20 MiB limit."), { code: "INVALID_PAGE_IMAGE" });
       assertAbort(signal);
       let output;
       if (phase === 1) {
