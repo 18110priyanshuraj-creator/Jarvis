@@ -32,11 +32,13 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
     return queue.registerBatch({ batchKey, documents: inspected, metadata: { ...metadata, ingestionMode: "image_only_no_ocr", totalPages: inspected.reduce((sum, item) => sum + item.pageCount, 0) } });
   }
 
-  async function runOne({ phase, workerId, signal } = {}) {
+  async function runOne({ phase, workerId, signal, onClaim } = {}) {
     assertAbort(signal);
     const job = await queue.claimNext({ phase, workerId });
     if (!job) return { claimed: false };
+    let releaseLease;
     try {
+      releaseLease = await onClaim?.(job);
       const page = job.page;
       const doc = job.document;
       const pageImage = await adapters.source.loadPageImage({ document: doc, pageNumber: page.page_number, signal });
@@ -113,6 +115,8 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
       await queue.failJob({ jobId: job.job_id, workerId, error });
       await onEvent({ type: "phase.failed", phase, jobId: job.job_id, code: error?.code || "PHASE_FAILED" });
       throw error;
+    } finally {
+      if (typeof releaseLease === "function") await releaseLease();
     }
   }
 
