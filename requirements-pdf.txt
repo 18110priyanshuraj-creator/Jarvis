@@ -1,0 +1,6 @@
+reportlab
+pymupdf
+pillow
+matplotlib
+cairosvg
+scikit-image
