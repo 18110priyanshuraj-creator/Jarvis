@@ -1,0 +1,107 @@
+import { assertFinalPdfQa, assertSafeSvg, validateExtractedQuestions } from "./validation.js";
+
+const FIDELITY_THRESHOLD = 0.9;
+const MAX_DIAGRAM_RETRIES = 3;
+
+function assertAbort(signal) {
+  if (signal?.aborted) throw signal.reason || Object.assign(new Error("Pipeline job cancelled."), { code: "TASK_CANCELLED" });
+}
+
+export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => {} } = {}) {
+  if (!queue || typeof queue.claimNext !== "function" || typeof queue.completeJob !== "function" || typeof queue.failJob !== "function") {
+    throw new TypeError("A durable batch PDF queue is required.");
+  }
+  const required = ["source", "vision", "audit", "diagrams", "pdf"];
+  for (const key of required) if (!adapters?.[key]) throw new TypeError(`Missing ${key} adapter.`);
+
+  async function runOne({ phase, workerId, signal } = {}) {
+    assertAbort(signal);
+    const job = await queue.claimNext({ phase, workerId });
+    if (!job) return { claimed: false };
+    try {
+      const page = job.page;
+      const doc = job.document;
+      const pageImage = await adapters.source.loadPageImage({ document: doc, pageNumber: page.page_number, signal });
+      assertAbort(signal);
+      let output;
+      if (phase === 1) {
+        const previous = page.checkpoint?.phase1 || {};
+        const visionResult = await adapters.vision.extractQuestions({
+          image: pageImage, pageNumber: page.page_number, documentPageCount: doc.page_count,
+          priorSequenceContext: previous.sequenceContext || null,
+          instructions: {
+            sourceMode: "image_only_vision",
+            doNotUseOcr: true,
+            preservePrintedAndHandwrittenQuestionText: true,
+            preserveQuestionAndSubquestionOrder: true,
+            excludeTeacherSolutionScribbles: true,
+            markAmbiguousAnnotationBoundariesForReview: true
+          }, signal
+        });
+        const questions = validateExtractedQuestions(visionResult.questions, page.page_number);
+        output = { questions, sequenceContext: visionResult.sequenceContext || null, imageEvidence: visionResult.imageEvidence || null };
+        await adapters.audit.persistExtractedQuestions?.({ job, questions, signal });
+      } else if (phase === 2) {
+        const context = await adapters.audit.loadSequenceContext({ document: doc, pageNumber: page.page_number, signal });
+        output = await adapters.audit.auditCompleteness({
+          pageImage, pageNumber: page.page_number, pageCount: doc.page_count,
+          questions: context.questions, previousPage: context.previousPage, nextPage: context.nextPage,
+          checks: ["missing_question_numbers","missing_subquestions","sequence_order","page_boundary_continuations","teacher_solution_contamination"],
+          signal
+        });
+        if (output?.status !== "verified" && output?.status !== "needs_review") throw Object.assign(new Error("Completeness audit returned an invalid status."), { code: "INVALID_AUDIT_RESULT" });
+      } else if (phase === 3) {
+        const detected = await adapters.diagrams.detect({ image: pageImage, pageNumber: page.page_number, signal });
+        const results = [];
+        for (const diagram of (detected || [])) {
+          let best = null;
+          for (let attempt = 0; attempt <= MAX_DIAGRAM_RETRIES; attempt += 1) {
+            assertAbort(signal);
+            const vector = await adapters.diagrams.recreate({ image: pageImage, diagram, attempt, signal });
+            const svg = assertSafeSvg(vector.svg);
+            const comparison = await adapters.diagrams.compare({ image: pageImage, diagram, svg, method: "registered_visual_similarity", signal });
+            const score = Number(comparison?.fidelityScore);
+            if (!Number.isFinite(score) || score < 0 || score > 1) throw Object.assign(new Error("Diagram comparator returned an invalid fidelity score."), { code: "INVALID_FIDELITY_SCORE" });
+            const candidate = { svg, representationType: vector.representationType || "svg", fidelityScore: score, comparisonEvidence: comparison.evidence || {}, attempts: attempt + 1 };
+            if (!best || score > best.fidelityScore) best = candidate;
+            if (score >= FIDELITY_THRESHOLD) break;
+          }
+          results.push({ ...best, verificationStatus: best.fidelityScore >= FIDELITY_THRESHOLD ? "passed" : "needs_review" });
+        }
+        output = { diagrams: results, minimumFidelity: results.length ? Math.min(...results.map((x) => x.fidelityScore)) : 1, needsReview: results.some((x) => x.verificationStatus !== "passed") };
+      } else if (phase === 4) {
+        const rendered = await adapters.pdf.renderPage({ document: doc, pageNumber: page.page_number, pageImage, signal });
+        const qa = await adapters.pdf.visualQaPage({ document: doc, pageNumber: page.page_number, rendered, signal });
+        if (!qa || qa.visualQaPassed !== true || qa.whiteBackground !== true || qa.mathLeakCount !== 0 || qa.sequenceValid !== true) {
+          throw Object.assign(new Error("Rendered page failed visual QA."), { code: "PAGE_PDF_QA_FAILED", details: qa || null });
+        }
+        output = { rendered, qa };
+      } else {
+        throw Object.assign(new Error("Unsupported pipeline phase."), { code: "INVALID_PHASE" });
+      }
+      assertAbort(signal);
+      await queue.completeJob({ jobId: job.job_id, workerId, output });
+      await onEvent({ type: "phase.completed", phase, jobId: job.job_id, pageId: job.page_id });
+      return { claimed: true, completed: true, phase, output };
+    } catch (error) {
+      await queue.failJob({ jobId: job.job_id, workerId, error });
+      await onEvent({ type: "phase.failed", phase, jobId: job.job_id, code: error?.code || "PHASE_FAILED" });
+      throw error;
+    }
+  }
+
+  async function finalizeDocument({ documentId, signal } = {}) {
+    assertAbort(signal);
+    const assembled = await adapters.pdf.assembleDocument({ documentId, signal });
+    const qa = await adapters.pdf.visualQaDocument({ documentId, pdf: assembled, signal });
+    assertFinalPdfQa(qa);
+    assertAbort(signal);
+    const stored = await adapters.drive.savePrivateArtifact({ documentId, pdf: assembled, qa, signal });
+    if (!stored?.fileId || !stored?.sha256) throw Object.assign(new Error("Drive adapter did not return a private file ID and SHA-256."), { code: "DRIVE_SAVE_UNVERIFIED" });
+    const delivery = await adapters.telegram.sendPrivateDocument({ documentId, fileId: stored.fileId, sha256: stored.sha256, signal });
+    if (!delivery?.private === true || !delivery?.messageId) throw Object.assign(new Error("Telegram adapter did not confirm private delivery."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
+    return { stored, delivery, qa };
+  }
+
+  return Object.freeze({ runOne, finalizeDocument });
+}
