@@ -321,6 +321,20 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
   }
 
 
+  async function getBatchStatus(batchId) {
+    const batches = await sql\`SELECT batch_id,batch_key,status,expected_documents,metadata,created_at,updated_at FROM agent_os.pdf_question_batches WHERE batch_id=\${batchId}::uuid\`;
+    if (!batches[0]) return null;
+    const documents = await sql\`SELECT d.document_id,d.source_name,d.page_count,d.status,
+      COUNT(*) FILTER (WHERE j.status='completed') AS completed_jobs,
+      COUNT(*) FILTER (WHERE j.status='needs_review') AS review_jobs,
+      COUNT(*) FILTER (WHERE j.status='failed') AS failed_jobs,COUNT(*) AS total_jobs
+      FROM agent_os.pdf_question_documents d
+      LEFT JOIN agent_os.pdf_question_pages p ON p.document_id=d.document_id
+      LEFT JOIN agent_os.pdf_question_phase_jobs j ON j.page_id=p.page_id
+      WHERE d.batch_id=\${batchId}::uuid GROUP BY d.document_id ORDER BY d.created_at,d.document_id\`;
+    return { batch: batches[0], documents };
+  }
+
   async function getDocumentAssemblyData(documentId) {
     const docs = await sql`SELECT document_id,page_count,source_file_id,source_name FROM agent_os.pdf_question_documents WHERE document_id=${documentId}::uuid`;
     if (!docs[0]) throw new Error("Document not found.");
@@ -329,5 +343,5 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return { document: docs[0], questions, diagrams };
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
+  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
