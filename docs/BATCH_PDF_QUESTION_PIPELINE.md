@@ -124,7 +124,7 @@ Do **not** edit or repurpose the existing live Render service. Create a separate
 2. Connect repository `18110priyanshuraj-creator/Jarvis`; select branch `feature/batch-pdf-question-pipeline`; set root directory to `.`.
 3. Set **Build Command** to:
    ```bash
-   npm ci && python3 -m pip install --user reportlab pymupdf pillow matplotlib cairosvg scikit-image
+   npm ci && python3 -m venv .venv && .venv/bin/pip install -r requirements-pdf.txt
    ```
 4. Set **Start Command** to:
    ```bash
@@ -142,7 +142,7 @@ Do **not** edit or repurpose the existing live Render service. Create a separate
 After setting the same staging environment variables in a local `.env` file (excluded from Git):
 
 ```bash
-BATCH_PDF_WORKER_ENABLED=true node scripts/batch-pdf-worker.js
+PATH="$PWD/.venv/bin:$PATH" BATCH_PDF_WORKER_ENABLED=true node scripts/batch-pdf-worker.js
 ```
 
 The worker loads `dotenv/config`. It emits newline-delimited JSON lifecycle events to stdout and sanitized errors to stderr.
