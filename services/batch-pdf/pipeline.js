@@ -119,7 +119,14 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
   async function finalizeDocument({ documentId, signal } = {}) {
     assertAbort(signal);
     await queue.assertDocumentReady(documentId);
-    const assembled = await adapters.pdf.assembleDocument({ documentId, signal });
+    if (typeof queue.getDocumentAssemblyData !== "function") throw Object.assign(new Error("Queue adapter must provide full question ledger and diagram vectors."), { code: "ASSEMBLY_DATA_UNAVAILABLE" });
+    const assembly = await queue.getDocumentAssemblyData(documentId);
+    const pageAssets = [];
+    for (let pageNumber = 1; pageNumber <= Number(assembly.document.page_count); pageNumber += 1) {
+      const pageImage = await adapters.source.loadPageImage({ document: { ...assembly.document, document_id: documentId }, pageNumber, signal });
+      pageAssets.push({ pageNumber, bytes: pageImage });
+    }
+    const assembled = await adapters.pdf.assembleDocument({ documentId, questions: assembly.questions, diagrams: assembly.diagrams, pageAssets, signal });
     if (!assembled || assembled.whiteBackground !== true || !(assembled.bytes instanceof Uint8Array)) {
       throw Object.assign(new Error("PDF assembler must return PDF bytes on a white background."), { code: "PDF_ASSEMBLY_INVALID" });
     }
