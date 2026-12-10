@@ -42,7 +42,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
         output = { questions, sequenceContext: visionResult.sequenceContext || null, imageEvidence: visionResult.imageEvidence || null };
         await queue.persistExtractedQuestions({ job, questions });
       } else if (phase === 2) {
-        const context = await adapters.audit.loadSequenceContext({ document: doc, pageNumber: page.page_number, signal });
+        const context = await queue.getSequenceContext({ documentId: doc.document_id, pageNumber: page.page_number });
         output = await adapters.audit.auditCompleteness({
           pageImage, pageNumber: page.page_number, pageCount: doc.page_count,
           questions: context.questions, previousPage: context.previousPage, nextPage: context.nextPage,
@@ -50,6 +50,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
           signal
         });
         if (output?.status !== "verified" && output?.status !== "needs_review") throw Object.assign(new Error("Completeness audit returned an invalid status."), { code: "INVALID_AUDIT_RESULT" });
+        await queue.recordAudit({ job, output });
       } else if (phase === 3) {
         const detected = await adapters.diagrams.detect({ image: pageImage, pageNumber: page.page_number, signal });
         const results = [];
@@ -66,7 +67,8 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
             if (!best || score > best.fidelityScore) best = candidate;
             if (score >= FIDELITY_THRESHOLD) break;
           }
-          results.push({ ...best, verificationStatus: best.fidelityScore >= FIDELITY_THRESHOLD ? "passed" : "needs_review" });
+          if (!diagram.sourceRegion || !Number.isInteger(diagram.questionSequenceNo)) throw Object.assign(new Error("Detected diagram must include sourceRegion and questionSequenceNo."), { code: "INVALID_DIAGRAM_REGION" });
+          results.push({ ...best, sourceRegion: diagram.sourceRegion, questionSequenceNo: diagram.questionSequenceNo, verificationStatus: best.fidelityScore >= FIDELITY_THRESHOLD ? "passed" : "needs_review" });
         }
         output = { diagrams: results, minimumFidelity: results.length ? Math.min(...results.map((x) => x.fidelityScore)) : 1, needsReview: results.some((x) => x.verificationStatus !== "passed") };
         await queue.persistDiagrams({ job, diagrams: results });
@@ -100,7 +102,7 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
     assertFinalPdfQa(qa);
     assertAbort(signal);
     const stored = await adapters.drive.savePrivateArtifact({ documentId, pdf: assembled, qa, signal });
-    if (!stored?.fileId || !stored?.sha256) throw Object.assign(new Error("Drive adapter did not return a private file ID and SHA-256."), { code: "DRIVE_SAVE_UNVERIFIED" });
+    if (stored?.private !== true || !stored?.fileId || !/^[a-f0-9]{64}$/i.test(stored?.sha256 || "")) throw Object.assign(new Error("Drive adapter did not return a private file ID and SHA-256."), { code: "DRIVE_SAVE_UNVERIFIED" });
     const delivery = await adapters.telegram.sendPrivateDocument({ documentId, fileId: stored.fileId, sha256: stored.sha256, signal });
     if (delivery?.private !== true || !delivery?.messageId) throw Object.assign(new Error("Telegram adapter did not confirm private delivery."), { code: "TELEGRAM_DELIVERY_UNVERIFIED" });
     return { stored, delivery, qa };
