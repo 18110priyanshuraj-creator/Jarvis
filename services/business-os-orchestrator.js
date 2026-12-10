@@ -49,7 +49,6 @@ function withTimeout(work, timeoutMs, controller) {
       controller.abort(errorCode("WORKER_TIMEOUT", "Specialist worker exceeded its execution deadline."));
       reject(errorCode("WORKER_TIMEOUT", "Specialist worker exceeded its execution deadline."));
     }, timeoutMs);
-    timer.unref?.();
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
@@ -188,7 +187,7 @@ export function createBusinessOrchestrator({
         } catch (error) {
           entry.recoveryAttempts = (entry.recoveryAttempts || 0) + 1;
           await deadLetterStore.put({ ...entry, recoveryAttempts: entry.recoveryAttempts, lastRecoveryError: error?.code || "RECOVERY_FAILED" });
-          if (attempt < attemptsAllowed) await sleep(Math.min(maxBackoffMs, baseBackoffMs * (2 ** (attempt - 1))) * (0.5 + random()));
+          if (attempt < attemptsAllowed) await sleep(Math.min(maxBackoffMs, Math.max(0, Math.round(Math.min(maxBackoffMs, baseBackoffMs * (2 ** (attempt - 1))) * (0.5 + random())))));
         }
       }
       if (!success) recovered.push({ taskId: entry.taskId, stepId: entry.stepId, status: "STILL_FAILED", recoveryAttempts: entry.recoveryAttempts || 0 });
@@ -209,8 +208,8 @@ export function createCanaryPromotionExecutor({
   now = () => new Date()
 } = {}) {
   const cap = boundedInt(maxCanaryPercent, 1, 10, 10);
-  if (!adapter || typeof adapter.getState !== "function" || typeof adapter.setTraffic !== "function") {
-    throw new TypeError("Canary executor requires getState and setTraffic adapter functions.");
+  if (!adapter || typeof adapter.getState !== "function" || typeof adapter.setTraffic !== "function" || typeof adapter.saveLastKnownGood !== "function" || typeof adapter.getLastKnownGood !== "function") {
+    throw new TypeError("Canary executor requires getState, setTraffic, saveLastKnownGood, and getLastKnownGood adapter functions.");
   }
   let lastKnownGood = null;
 
@@ -224,12 +223,14 @@ export function createCanaryPromotionExecutor({
     const beforePermissions = await permissionFingerprint();
     const current = await adapter.getState();
     if (!current?.stableVersion || !current?.activeVersion) throw errorCode("RELEASE_STATE_INVALID", "Release state is missing stable or active version.");
-    lastKnownGood = { stableVersion: current.stableVersion, activeVersion: current.activeVersion, trafficPercent: current.trafficPercent ?? 100 };
+    lastKnownGood = { stableVersion: current.stableVersion, activeVersion: current.activeVersion, trafficPercent: current.trafficPercent ?? 100, capturedAt: now().toISOString() };
+    await adapter.saveLastKnownGood(lastKnownGood);
     await adapter.setTraffic({ version: candidateVersion, percent, mode: "canary" });
     const afterPermissions = await permissionFingerprint();
     if (beforePermissions !== afterPermissions) {
       await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
-      await persist({ type: "canary.permission_drift_rollback", candidateVersion, at: now().toISOString() });
+      const rollbackPermissions = await permissionFingerprint();
+      await persist({ type: "canary.permission_drift_rollback", candidateVersion, rollbackPermissionsUnchanged: rollbackPermissions === beforePermissions, at: now().toISOString() });
       throw errorCode("PERMISSION_DRIFT", "Canary was rolled back because permission configuration changed.");
     }
     await persist({ type: "canary.started", candidateVersion, percent, stableVersion: lastKnownGood.stableVersion, at: now().toISOString() });
@@ -238,7 +239,8 @@ export function createCanaryPromotionExecutor({
 
   async function rollback({ reason = "REGRESSION_DETECTED" } = {}) {
     if (!enabled) throw errorCode("CANARY_DISABLED", "Canary execution is disabled.");
-    if (!lastKnownGood) throw errorCode("NO_KNOWN_GOOD_VERSION", "No in-memory last-known-good release is available.");
+    if (!lastKnownGood) lastKnownGood = await adapter.getLastKnownGood();
+    if (!lastKnownGood?.stableVersion) throw errorCode("NO_KNOWN_GOOD_VERSION", "No persisted last-known-good release is available.");
     const beforePermissions = await permissionFingerprint();
     await adapter.setTraffic({ version: lastKnownGood.stableVersion, percent: 100, mode: "rollback" });
     const afterPermissions = await permissionFingerprint();
