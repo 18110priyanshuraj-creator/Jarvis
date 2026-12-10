@@ -27,6 +27,7 @@ test("worker polls phases in order, renews active leases, finalizes, and drains 
   let releaseFinalization = 0;
   const queue = {
     async renewLease() { renewals += 1; },
+    async renewFinalizationLease() { renewals += 1; },
     async claimNextFinalization() { if (finalized) return null; finalized += 1; return { document_id: "doc-1" }; },
     async completeFinalization() {},
     async releaseFinalization() { releaseFinalization += 1; }
@@ -36,7 +37,7 @@ test("worker polls phases in order, renews active leases, finalizes, and drains 
       phases.push(phase);
       if (phases.length === 1) {
         const release = await onClaim({ job_id: "job-1" });
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise((resolve) => setTimeout(resolve, 25));
         await release();
       }
       return { claimed: phases.length === 1, completed: true };
@@ -45,7 +46,7 @@ test("worker polls phases in order, renews active leases, finalizes, and drains 
   };
   const worker = createBatchPdfWorker({
     queue, pipeline,
-    config: { concurrency: 1, pollIntervalMs: 250, leaseSeconds: 60, workerId: "test-worker" },
+    config: { concurrency: 1, pollIntervalMs: 250, leaseSeconds: 60, heartbeatIntervalMs: 5, workerId: "test-worker" },
     onError: (error) => { throw error; }
   });
   const running = worker.start();
@@ -55,7 +56,7 @@ test("worker polls phases in order, renews active leases, finalizes, and drains 
   assert.deepEqual(phases.slice(0, 4), [1, 2, 3, 4]);
   assert.equal(finalized, 1);
   assert.equal(releaseFinalization, 0);
-  assert.equal(renewals, 0); // heartbeat interval is intentionally longer than this short unit test
+  assert.ok(renewals >= 1, "active job lease must be renewed during long-running work");
   assert.equal(worker.stopping, true);
 });
 
