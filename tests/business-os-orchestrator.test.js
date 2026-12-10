@@ -27,7 +27,7 @@ test("acceptance 3: two specialists execute in parallel within configured bound"
 });
 
 test("acceptance 4: dependency graph rejects cycles and waits for prerequisites", async () => {
-  assert.throws(() => validateOrchestrationPlan(plan([{ id: "a", specialist: "ops", dependsOn: ["b"] }, { id: "b", specialist: "ops", dependsOn: ["a"] }])), { code: "DEPENDENCY_CYCLE" });
+  assert.throws(() => validateOrchestrationPlan(plan([{ id: "alpha", specialist: "ops", dependsOn: ["beta"] }, { id: "beta", specialist: "ops", dependsOn: ["alpha"] }])), { code: "DEPENDENCY_CYCLE" });
   const seen = [];
   const os = createBusinessOrchestrator({ specialists: { ops: async ({ stepId, dependencies }) => { seen.push([stepId, Object.keys(dependencies)]); return stepId; } } });
   await os.execute(plan([{ id: "root", specialist: "ops" }, { id: "child", specialist: "ops", dependsOn: ["root"] }]));
