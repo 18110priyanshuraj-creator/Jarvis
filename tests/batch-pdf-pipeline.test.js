@@ -163,3 +163,45 @@ test("finalization hard-blocks a non-private Telegram destination", async () => 
   await assert.rejects(() => createBatchPdfPipeline({ queue: q, adapters: a }).finalizeDocument({ documentId: job().document.document_id }), { code: "TELEGRAM_DESTINATION_NOT_PRIVATE" });
   assert.equal(q.calls.receipts.length, 0);
 });
+
+test("Phase 0 accepts only verified image-only PDFs and checkpoints a 30-document batch", async () => {
+  let inspected = 0;
+  let registered;
+  const q = makeQueue();
+  q.registerBatch = async (input) => { registered = input; return { batchId: "batch-1", duplicate: false }; };
+  const a = adapters({ source: {
+    async inspectPdf({ fileId }) { inspected += 1; return { mimeType: "application/pdf", hasSelectableText: false, pageCount: 50, sha256: "a".repeat(64), name: fileId + ".pdf" }; },
+    async loadPageImage() { return new Uint8Array([1,2,3]); }
+  }});
+  const docs = Array.from({ length: 30 }, (_, i) => ({ fileId: "drive-" + i, name: "input-" + i + ".pdf" }));
+  const result = await createBatchPdfPipeline({ queue: q, adapters: a }).enqueueBatch({ batchKey: "batch-phase-zero-2026", documents: docs });
+  assert.equal(inspected, 30);
+  assert.equal(result.batchId, "batch-1");
+  assert.equal(registered.documents.length, 30);
+  assert.equal(registered.metadata.totalPages, 1500);
+  assert.equal(registered.metadata.ingestionMode, "image_only_no_ocr");
+});
+
+test("Phase 0 rejects a PDF with selectable text instead of silently routing it through OCR", async () => {
+  const q = makeQueue();
+  q.registerBatch = async () => { throw new Error("must not enqueue"); };
+  const a = adapters({ source: {
+    async inspectPdf() { return { mimeType: "application/pdf", hasSelectableText: true, pageCount: 1, sha256: "b".repeat(64) }; },
+    async loadPageImage() { return new Uint8Array([1,2,3]); }
+  }});
+  await assert.rejects(() => createBatchPdfPipeline({ queue: q, adapters: a }).enqueueBatch({
+    batchKey: "batch-with-text-layer", documents: [{ fileId: "drive-file-1", name: "paper.pdf" }]
+  }), { code: "SOURCE_PDF_VALIDATION_FAILED" });
+});
+
+test("Phase 1 refuses sequence numbers that restart on the next page", async () => {
+  const q = makeQueue(job(1));
+  q.getSequenceContext = async () => ({ previousPage: { questions: [{ sequenceNo: 8 }] }, questions: [], nextPage: null });
+  const a = adapters({ vision: { async extractQuestions() { return { questions: [{
+    sequenceNo: 1, questionKind: "typed", visualContent: { lines: ["Q1"] },
+    sourceRegion: { x: 0, y: 0, width: 10, height: 10 },
+    annotationReviewStatus: "checked_no_solution_scribbles"
+  }] }; } } });
+  await assert.rejects(() => createBatchPdfPipeline({ queue: q, adapters: a }).runOne({ phase: 1, workerId: "worker-phase-1" }), { code: "CROSS_PAGE_SEQUENCE_INVALID" });
+  assert.equal(q.calls.failed.length, 1);
+});
