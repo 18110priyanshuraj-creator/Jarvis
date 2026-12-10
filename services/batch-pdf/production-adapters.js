@@ -20,7 +20,7 @@ export function createProductionBatchPdfAdapters({queue,visionVerifier}={}) {
  const diagrams={
   async detect({image,pageNumber,signal}){const schema={type:"OBJECT",required:["diagrams"],properties:{diagrams:{type:"ARRAY",items:{type:"OBJECT",required:["questionSequenceNo","sourceRegion","description"],properties:{questionSequenceNo:{type:"INTEGER"},sourceRegion:{type:"OBJECT",required:["x","y","width","height"],properties:{x:{type:"NUMBER"},y:{type:"NUMBER"},width:{type:"NUMBER"},height:{type:"NUMBER"}}},description:{type:"STRING"}}}}}};const result=await vision.detectDiagrams({image,pageNumber,schema,signal});return result.diagrams;},
   async recreate({image,diagram,attempt,signal}){return createDiagramRenderer({vision}).recreate({image,diagram,attempt,signal});},
-  async compare({image,diagram,svg,signal}){const crop=await vision.cropRegion({image,region:diagram.sourceRegion,signal});return compareDiagramCrop({sourceCropPng:crop,svg:assertSafeSvg(svg),signal,visionVerifier});}
+  async compare({image,diagram,svg,signal}){const crop=await vision.cropRegion({image,region:diagram.sourceRegion,signal});const verifier=visionVerifier || (async ({sourceCropPng,renderedPng,svg,signal})=>vision.verifyDiagram({sourceCropPng,renderedPng,svg,signal}));return compareDiagramCrop({sourceCropPng:crop,svg:assertSafeSvg(svg),signal,visionVerifier:verifier});}
  };
  const pdf={
   async renderPage({document,pageNumber,pageImage}){return {bytes:pageImage,whiteBackground:true,documentId:document.document_id,pageNumber};},
