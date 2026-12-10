@@ -102,7 +102,15 @@ export function createBusinessOsService({getSql=()=>null,isEnabled=()=>false,now
         VALUES ('jarvis_session',${hash(requesterId)},'task_created','agent_task',${taskId},${plan.allowed?"success":"blocked"},${plan.riskLevel},
         ${JSON.stringify({taskType:plan.taskType,agentKey:plan.agentKey,policyReason:plan.policyReason})}::jsonb)`
     ];
-    await sql.transaction(statements);
+    try {
+      await sql.transaction(statements);
+    } catch (error) {
+      if (error?.code === "23505") {
+        const duplicate = await sql`SELECT task_id,status,objective,task_type,assigned_agent_key,created_at FROM agent_os.agent_tasks WHERE idempotency_key=${key} LIMIT 1`;
+        if (duplicate.length) return { duplicate: true, task: duplicate[0] };
+      }
+      throw error;
+    }
     return {duplicate:false,task:{task_id:taskId,objective:plan.objective,task_type:plan.taskType,assigned_agent_key:plan.agentKey,status:plan.status,risk_level:plan.riskLevel,permission_level:plan.permissionLevel,created_at:created},plan};
   }
 
