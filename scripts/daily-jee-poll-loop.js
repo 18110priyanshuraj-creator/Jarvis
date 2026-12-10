@@ -1,4 +1,6 @@
 import { neon } from "@neondatabase/serverless";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
 const MAX_DELETE_BATCH = 50;
@@ -120,7 +122,7 @@ export async function runDailyPollLoop({
   );
   const run = claimed[0]?.run;
   if (!run) throw new Error("Could not claim daily poll run");
-  if (["published", "partial", "skipped"].includes(run.status)) {
+  if (["published", "skipped"].includes(run.status)) {
     results.skipped = `Schedule already processed with status ${run.status}`;
     return results;
   }
@@ -217,7 +219,7 @@ export async function runDailyPollLoop({
   return results;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   runDailyPollLoop().then((result) => {
     console.log(JSON.stringify(result));
   }).catch((error) => {
