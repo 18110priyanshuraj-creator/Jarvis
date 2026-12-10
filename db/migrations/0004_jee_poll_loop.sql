@@ -5,6 +5,7 @@ ALTER TABLE jee_automation.polls
   ADD COLUMN IF NOT EXISTS channel_chat_id text,
   ADD COLUMN IF NOT EXISTS published_at timestamptz,
   ADD COLUMN IF NOT EXISTS delete_at timestamptz,
+  ADD COLUMN IF NOT EXISTS delete_claimed_at timestamptz,
   ADD COLUMN IF NOT EXISTS deleted_at timestamptz,
   ADD COLUMN IF NOT EXISTS delete_status text NOT NULL DEFAULT 'not_scheduled',
   ADD COLUMN IF NOT EXISTS delete_attempts integer NOT NULL DEFAULT 0,
@@ -225,12 +226,12 @@ RETURNS TABLE(poll_id bigint,channel_chat_id text,telegram_message_id bigint,del
 LANGUAGE sql AS $$
   WITH due AS (
     SELECT p.id FROM jee_automation.polls p
-     WHERE p.delete_status IN ('pending','retry') AND p.delete_at<=now()
-       AND p.channel_chat_id IS NOT NULL AND p.telegram_message_id IS NOT NULL
+     WHERE (p.delete_status IN ('pending','retry') OR (p.delete_status='deleting' AND (p.delete_claimed_at IS NULL OR p.delete_claimed_at<now()-interval '10 minutes')))
+       AND p.delete_at<=now() AND p.channel_chat_id IS NOT NULL AND p.telegram_message_id IS NOT NULL
      ORDER BY p.delete_at,p.id FOR UPDATE SKIP LOCKED
      LIMIT LEAST(GREATEST(COALESCE(p_limit,50),1),100)
   ), claimed AS (
-    UPDATE jee_automation.polls p SET delete_status='deleting',
+    UPDATE jee_automation.polls p SET delete_status='deleting',delete_claimed_at=now(),
       delete_attempts=p.delete_attempts+1,last_delete_error=NULL
     FROM due WHERE p.id=due.id
     RETURNING p.id,p.channel_chat_id,p.telegram_message_id,p.delete_at,p.delete_attempts
@@ -243,6 +244,7 @@ RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
   UPDATE jee_automation.polls SET delete_status=CASE WHEN p_success THEN 'deleted' ELSE 'retry' END,
     deleted_at=CASE WHEN p_success THEN now() ELSE deleted_at END,
+    delete_claimed_at=NULL,
     last_delete_error=CASE WHEN p_success THEN NULL ELSE left(COALESCE(p_error,'Telegram delete failed'),1000) END,
     status=CASE WHEN p_success THEN 'closed' ELSE status END
   WHERE id=p_poll_id AND delete_status='deleting';
