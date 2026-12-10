@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runDailyPollLoop, validateQuizPoll } from "../scripts/daily-jee-poll-loop.js";
+import { fingerprintQuestion, runDailyPollLoop, validateQuizPoll } from "../scripts/daily-jee-poll-loop.js";
 
 const validPoll = {
   question: "What is the centre of the circle x² + y² - 4x - 6y = 0?",
@@ -19,6 +19,11 @@ test("validates a complete quiz poll and rejects NEEDS_CHECK", () => {
   assert.throws(() => validateQuizPoll({ ...validPoll, answer_key: "NEEDS_CHECK: mismatch" }), /Unverified/);
   assert.throws(() => validateQuizPoll({ ...validPoll, correct_option_id: 3 }), /correct_option_id/);
   assert.throws(() => validateQuizPoll({ ...validPoll, options: [{ text: "A" }, { text: "a" }] }), /Duplicate/);
+});
+
+test("question fingerprints normalize whitespace and case for no-repeat protection", () => {
+  assert.equal(fingerprintQuestion("Circle   x² + y² = 25"), fingerprintQuestion("circle x² + y² = 25"));
+  assert.notEqual(fingerprintQuestion("Circle x² + y² = 25"), fingerprintQuestion("Circle x² + y² = 16"));
 });
 
 test("publishing remains disabled by default; cleanup still runs", async () => {
