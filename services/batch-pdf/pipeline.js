@@ -131,7 +131,9 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
       throw Object.assign(new Error("PDF assembler must return PDF bytes on a white background."), { code: "PDF_ASSEMBLY_INVALID" });
     }
     const computedSha256 = crypto.createHash("sha256").update(assembled.bytes).digest("hex");
-    const qa = await adapters.pdf.visualQaDocument({ documentId, pdf: assembled, signal });
+    const rawQa = await adapters.pdf.visualQaDocument({ documentId, pdf: assembled, signal });
+    const diagramFidelityMin = assembly.diagrams.length ? Math.min(...assembly.diagrams.map((item) => Number(item.fidelityScore))) : 1;
+    const qa = { ...rawQa, diagramFidelityMin };
     assertFinalPdfQa(qa);
     assertAbort(signal);
     const stored = await adapters.drive.savePrivateArtifact({
