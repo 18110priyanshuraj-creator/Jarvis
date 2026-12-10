@@ -33,7 +33,7 @@ and advances only the selected subject cursors.
 
 ## Daily subject rotation
 
-The repeating three-day sequence is anchored to Monday and continues through Sunday:
+The repeating three-day sequence is anchored once to Monday, 7 December 2026, and continues continuously across week boundaries (it does not reset every Monday):
 
 | Day | Subjects |
 |---|---|
