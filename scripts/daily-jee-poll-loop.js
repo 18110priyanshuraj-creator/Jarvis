@@ -7,7 +7,7 @@ const SUBJECTS = ["Physics", "Chemistry", "Maths"];
 const MAX_DELETE_BATCH = 50;
 
 export function fingerprintQuestion(question) {
-  const normalized = String(question).normalize("NFKC").toLocaleLowerCase("en").replace(/\\s+/g, " ").trim();
+  const normalized = String(question).normalize("NFKC").toLocaleLowerCase("en").replace(/\s+/g, " ").trim();
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
