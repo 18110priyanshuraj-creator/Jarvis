@@ -1,9 +1,15 @@
 import { neon } from "@neondatabase/serverless";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { createHash } from "node:crypto";
 
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
 const MAX_DELETE_BATCH = 50;
+
+export function fingerprintQuestion(question) {
+  const normalized = String(question).normalize("NFKC").toLocaleLowerCase("en").replace(/\\s+/g, " ").trim();
+  return createHash("sha256").update(normalized, "utf8").digest("hex");
+}
 
 export function validateQuizPoll(value) {
   if (!value || typeof value !== "object") throw new Error("Gemini returned no poll object");
@@ -39,8 +45,11 @@ function alreadyDeleted(error) {
   return /message to delete not found|message_id_invalid|message not found/i.test(error?.telegramDescription || error?.message || "");
 }
 
-async function generatePoll({ topic, subject, apiKey, model, fetchImpl }) {
-  const prompt = `Create exactly one accurate JEE-level multiple-choice quiz poll for subject ${subject}, topic ${topic}. Return JSON only with keys question, options (2-4 objects with text), correct_option_id (zero-based integer), explanation (<=200 characters), answer_key (private derivation). Independently solve and verify; exactly one option must be correct. If uncertain return answer_key beginning NEEDS_CHECK. Use plain text, no LaTeX. Keep question <=300 characters and each option <=100 characters.`;
+async function generatePoll({ topic, subject, apiKey, model, fetchImpl, avoidQuestions = [] }) {
+  const avoidBlock = avoidQuestions.length
+    ? `\\nPreviously used question stems — do not repeat or lightly paraphrase them:\\n${avoidQuestions.slice(0, 40).map((question, index) => `${index + 1}. ${question}`).join("\\n")}`
+    : "";
+  const prompt = `Create exactly one accurate JEE-level multiple-choice quiz poll for subject ${subject}, topic ${topic}. Return JSON only with keys question, options (2-4 objects with text), correct_option_id (zero-based integer), explanation (<=200 characters), answer_key (private derivation). Independently solve and verify; exactly one option must be correct. If uncertain return answer_key beginning NEEDS_CHECK. Use plain text, no LaTeX. Keep question <=300 characters and each option <=100 characters. The question must be genuinely distinct from every prior stem listed below; change the underlying setup, not merely the wording.${avoidBlock}`;
   const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -158,19 +167,71 @@ export async function runDailyPollLoop({
       "UPDATE jee_automation.poll_publication_jobs SET status='generating', attempts=attempts+1, updated_at=now() WHERE id=$1 AND status IN ('queued','generating')",
       [job.id]
     );
-    const poll = await generatePoll({ topic, subject, apiKey, model, fetchImpl });
-    const pollRows = await db.query(
-      `INSERT INTO jee_automation.polls(topic,question,options,status,answer_key,correct_option_id,explanation,schedule_run_key)
-       VALUES($1,$2,$3::jsonb,'draft',$4,$5,$6,$7)
-       ON CONFLICT (schedule_run_key) WHERE schedule_run_key IS NOT NULL DO NOTHING
-       RETURNING id`,
-      [`${subject}: ${topic}`, poll.question, JSON.stringify(poll.options), poll.answer_key, poll.correct_option_id, poll.explanation, idempotencyKey]
+    const topicLabel = `${subject}: ${topic}`;
+    const existingPollRows = await db.query(
+      "SELECT id,question,options,answer_key,correct_option_id,explanation,status FROM jee_automation.polls WHERE schedule_run_key=$1",
+      [idempotencyKey]
     );
-    let pollId = pollRows[0]?.id;
+    let pollId = existingPollRows[0]?.id;
+    let poll = existingPollRows[0] ? {
+      question: existingPollRows[0].question,
+      options: existingPollRows[0].options,
+      answer_key: existingPollRows[0].answer_key,
+      correct_option_id: existingPollRows[0].correct_option_id,
+      explanation: existingPollRows[0].explanation
+    } : null;
+    if (existingPollRows[0]?.status === "open") {
+      await db.query("UPDATE jee_automation.poll_publication_jobs SET status='published',poll_id=$2,updated_at=now() WHERE id=$1", [job.id, pollId]);
+      continue;
+    }
     if (!pollId) {
-      const existing = await db.query("SELECT id,status FROM jee_automation.polls WHERE schedule_run_key=$1", [idempotencyKey]);
-      pollId = existing[0]?.id;
-      if (existing[0]?.status === "open") continue;
+      const priorRows = await db.query(
+        "SELECT question FROM jee_automation.polls WHERE question_fingerprint IS NOT NULL ORDER BY created_at DESC LIMIT 40"
+      );
+      const avoidQuestions = priorRows.map((row) => row.question);
+      for (let attempt = 0; attempt < 4 && !pollId; attempt += 1) {
+        const candidate = await generatePoll({ topic, subject, apiKey, model, fetchImpl, avoidQuestions });
+        const fingerprint = fingerprintQuestion(candidate.question);
+        const duplicates = await db.query(
+          "SELECT id FROM jee_automation.polls WHERE question_fingerprint=$1 LIMIT 1",
+          [fingerprint]
+        );
+        if (duplicates.length) {
+          avoidQuestions.unshift(candidate.question);
+          continue;
+        }
+        const inserted = await db.query(
+          `INSERT INTO jee_automation.polls(topic,question,options,status,answer_key,correct_option_id,explanation,schedule_run_key,question_fingerprint)
+           VALUES($1,$2,$3::jsonb,'draft',$4,$5,$6,$7,$8)
+           ON CONFLICT DO NOTHING
+           RETURNING id`,
+          [topicLabel, candidate.question, JSON.stringify(candidate.options), candidate.answer_key, candidate.correct_option_id, candidate.explanation, idempotencyKey, fingerprint]
+        );
+        if (inserted[0]?.id) {
+          pollId = inserted[0].id;
+          poll = candidate;
+          break;
+        }
+        const replay = await db.query(
+          "SELECT id,question,options,answer_key,correct_option_id,explanation,status FROM jee_automation.polls WHERE schedule_run_key=$1",
+          [idempotencyKey]
+        );
+        if (replay[0]) {
+          pollId = replay[0].id;
+          poll = {
+            question: replay[0].question, options: replay[0].options,
+            answer_key: replay[0].answer_key, correct_option_id: replay[0].correct_option_id,
+            explanation: replay[0].explanation
+          };
+          break;
+        }
+        avoidQuestions.unshift(candidate.question);
+      }
+      if (!pollId || !poll) {
+        await db.query("UPDATE jee_automation.poll_publication_jobs SET status='failed',last_error='Could not generate a non-duplicate question after four attempts',updated_at=now() WHERE id=$1", [job.id]);
+        logger.error?.("Daily poll skipped because generated questions duplicated prior content", { subject, topic });
+        continue;
+      }
     }
     await db.query("UPDATE jee_automation.poll_publication_jobs SET poll_id=$2,status='sending',updated_at=now() WHERE id=$1", [job.id, pollId]);
 
