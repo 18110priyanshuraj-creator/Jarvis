@@ -8,7 +8,7 @@ function requireSql(value) {
   return value;
 }
 
-export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = {}) {
+export function createBatchPdfQueue({ sql: sqlInput } = {}) {
   const sql = requireSql(sqlInput);
 
   async function registerBatch(input) {
@@ -311,8 +311,12 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
       ON CONFLICT(idempotency_key) DO UPDATE SET
         status=EXCLUDED.status,provider_message_id=COALESCE(EXCLUDED.provider_message_id,agent_os.pdf_question_delivery_receipts.provider_message_id),
         error_code=EXCLUDED.error_code,delivered_at=EXCLUDED.delivered_at
+      WHERE agent_os.pdf_question_delivery_receipts.artifact_id=EXCLUDED.artifact_id
+        AND agent_os.pdf_question_delivery_receipts.channel=EXCLUDED.channel
+        AND agent_os.pdf_question_delivery_receipts.destination_ref=EXCLUDED.destination_ref
       RETURNING receipt_id,status,provider_message_id
     `;
+    if (!rows[0]) throw Object.assign(new Error("Delivery idempotency key conflicts with a different destination or artifact."), { code: "DELIVERY_IDEMPOTENCY_CONFLICT" });
     return rows[0];
   }
 
