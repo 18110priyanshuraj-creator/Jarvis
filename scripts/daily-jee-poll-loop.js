@@ -67,6 +67,7 @@ export async function runDailyPollLoop({
   fetchImpl = fetch,
   now = new Date(),
   clock = () => new Date(),
+  sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
   logger = console,
   sqlClient
 } = {}) {
@@ -79,6 +80,14 @@ export async function runDailyPollLoop({
 
   // Expired messages are cleaned independently of the publishing toggle.
   if (cleanupEnabled) {
+    // The scheduler can start a few seconds before the prior day's exact delete_at.
+    // Wait briefly for near-due rows rather than deleting early or missing the 24-hour edge.
+    const nearDue = await db.query(
+      "SELECT MIN(delete_at) AS next_due_at FROM jee_automation.polls WHERE delete_status IN ('pending','retry') AND delete_at > now() AND delete_at <= now() + interval '90 seconds'"
+    );
+    const nextDueAt = nearDue[0]?.next_due_at ? new Date(nearDue[0].next_due_at).getTime() : 0;
+    const waitMs = nextDueAt - clock().getTime();
+    if (waitMs > 0 && waitMs <= 90000) await sleep(waitMs);
     const due = await db.query(
       "SELECT * FROM jee_automation.claim_due_poll_deletions($1)",
       [MAX_DELETE_BATCH]
