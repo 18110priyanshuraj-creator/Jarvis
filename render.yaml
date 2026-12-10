@@ -11,6 +11,12 @@ services:
         value: production
       - key: JARVIS_PASSWORD
         sync: false
+      - key: AGENT_OS_DATABASE_URL
+        sync: false
+      - key: JARVIS_STUDY_CARD_TOKEN
+        sync: false
+      - key: JARVIS_BUSINESS_OS_ENABLED
+        value: "false"
       - key: JARVIS_AI_PRIMARY_PROVIDER
         value: qwen
       - key: JARVIS_QWEN_BASE_URL
