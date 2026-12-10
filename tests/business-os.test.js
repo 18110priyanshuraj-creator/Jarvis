@@ -9,6 +9,7 @@ test("read-only system and workflow tasks are planned with least privilege",()=>
   assert.equal(health.permissionLevel,0);
   assert.equal(health.status,"PLANNED");
   assert.equal(health.steps[0].status,"COMPLETED");
+  assert.equal(health.steps.length,3);
 });
 
 test("external and restricted operations are denied by default",()=>{
@@ -33,17 +34,17 @@ test("invalid objectives are rejected",()=>{
 });
 
 test("evaluation requires a sufficient sample before promotion eligibility",()=>{
-  const small=computeEvaluationSnapshot({totalRuns:4,completedRuns:4});
+  const small=computeEvaluationSnapshot({totalRuns:4,completedRuns:4,verifiedSuccessRuns:4});
   assert.equal(small.promotionEligible,false);
   assert.equal(small.verifiedSuccessRate,100);
-  const stable=computeEvaluationSnapshot({totalRuns:25,completedRuns:25,failedRuns:0,qaFailures:0});
+  const stable=computeEvaluationSnapshot({totalRuns:25,completedRuns:25,verifiedSuccessRuns:25,failedRuns:0,qaFailures:0,qaEvaluations:2,falseClaimEvaluations:2,routingEvaluations:2,routingAccuracy:99});
   assert.equal(stable.promotionEligible,true);
   assert.equal(stable.automaticPromotion,false);
   assert.equal(stable.automaticPermissionChanges,false);
 });
 
 test("regression signals block promotion",()=>{
-  const snapshot=computeEvaluationSnapshot({totalRuns:10,completedRuns:7,failedRuns:2,timedOutRuns:1,qaFailures:1});
+  const snapshot=computeEvaluationSnapshot({totalRuns:10,completedRuns:7,verifiedSuccessRuns:7,failedRuns:2,timedOutRuns:1,qaFailures:1,qaEvaluations:3});
   assert.equal(snapshot.regressionDetected,true);
   assert.equal(snapshot.promotionEligible,false);
 });
