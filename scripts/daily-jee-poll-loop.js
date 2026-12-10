@@ -161,7 +161,19 @@ export async function runDailyPollLoop({
       [idempotencyKey]
     );
     const job = jobRows[0];
-    if (!job || job.status === "published" || job.status === "uncertain" || job.status === "sending") continue;
+    if (!job || job.status === "published" || job.status === "uncertain") continue;
+    if (job.status === "sending") {
+      const inFlight = await db.query(
+        "SELECT id,status FROM jee_automation.polls WHERE schedule_run_key=$1",
+        [idempotencyKey]
+      );
+      if (inFlight[0]?.status === "open") {
+        await db.query("UPDATE jee_automation.poll_publication_jobs SET status='published',poll_id=$2,updated_at=now() WHERE id=$1", [job.id, inFlight[0].id]);
+      } else {
+        await db.query("UPDATE jee_automation.poll_publication_jobs SET status='uncertain',last_error='Previous worker stopped during Telegram send; reconcile before retry',updated_at=now() WHERE id=$1", [job.id]);
+      }
+      continue;
+    }
     if (job.status === "failed" || job.status === "cancelled") continue;
 
     await db.query(
