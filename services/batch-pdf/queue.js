@@ -101,15 +101,15 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
               lease_owner=NULL, lease_until=NULL, updated_at=now()
           WHERE job_id=${jobId}::uuid AND status='running' AND lease_owner=${workerId}
             AND lease_until > now() RETURNING page_id, phase`,
+      sql`UPDATE agent_os.pdf_question_pages p
+          SET checkpoint=jsonb_set(p.checkpoint, ARRAY['phase' || j.phase::text], ${safeOutput}::jsonb, true),
+              updated_at=now()
+          FROM agent_os.pdf_question_phase_jobs j
+          WHERE j.job_id=${jobId}::uuid AND j.page_id=p.page_id AND j.status=${status}
+            AND j.lease_owner IS NULL`
     ]);
     const completed = result?.[0]?.[0];
     if (!completed) throw Object.assign(new Error("Job lease was lost before completion."), { code: "JOB_LEASE_LOST" });
-    await sql`
-      UPDATE agent_os.pdf_question_pages
-      SET checkpoint=jsonb_set(checkpoint, ARRAY[${"phase" + completed.phase}], ${safeOutput}::jsonb, true),
-          updated_at=now()
-      WHERE page_id=${completed.page_id}::uuid
-    `;
     return { completed: true, pageId: completed.page_id, phase: completed.phase };
   }
 
@@ -188,6 +188,21 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return { persisted: statements.length };
   }
 
+  async function recordAudit({ job, output }) {
+    const missing = Array.isArray(output?.missingQuestionSequences) ? output.missingQuestionSequences : [];
+    const review = Array.isArray(output?.needsReviewSequences) ? output.needsReviewSequences : [];
+    await sql`
+      UPDATE agent_os.pdf_question_items
+      SET audit_status=CASE
+        WHEN sequence_no = ANY(${missing}::integer[]) THEN 'missing_suspected'
+        WHEN sequence_no = ANY(${review}::integer[]) THEN 'needs_review'
+        ELSE 'verified' END,
+        updated_at=now()
+      WHERE page_id=${job.page_id}::uuid
+    `;
+    return { verified: true };
+  }
+
   async function getSequenceContext({ documentId, pageNumber }) {
     const rows = await sql`
       SELECT p.page_number, COALESCE(jsonb_agg(jsonb_build_object(
@@ -217,5 +232,5 @@ export function createBatchPdfQueue({ sql: sqlInput, now = () => new Date() } = 
     return rows[0] || null;
   }
 
-  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, getSequenceContext });
+  return Object.freeze({ registerBatch, claimNext, completeJob, failJob, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext });
 }
