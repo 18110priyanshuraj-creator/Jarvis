@@ -57,19 +57,13 @@ The restricted `jarvis_agent_os_app` role has SELECT/INSERT/UPDATE on operationa
 - `tests/batch-pdf-pipeline.test.js` — deterministic unit tests for limits, ordering, OCR prohibition, retries, QA and private delivery gates.
 - `db/migrations/0003_batch_pdf_question_pipeline.sql` — isolated staging schema migration.
 
-## Provider adapter contracts still required
+## Production adapter status
 
-The core deliberately injects provider adapters; it does not invent credentials or claim external execution:
+The branch now contains concrete Poppler PDF inspection/rasterization, Gemini Vision extraction/audit/diagram verification, SVG reconstruction, composite SSIM/edge-IoU comparison, ReportLab/Matplotlib PDF compilation, PyMuPDF/Pillow output QA, private Drive upload, and private Telegram delivery adapters.
 
-- `source.inspectPdf` must inspect Drive metadata/PDF page count, detect selectable text without OCR, compute SHA-256 and render page images.
-- `vision.extractQuestions` must be a genuine image-capable model call. The current repo does not yet bind a vision provider.
-- `audit.auditCompleteness` must return a structured, evidence-backed audit.
-- `diagrams.detect/recreate/compare` must produce vector geometry and a calibrated visual-comparison score. A score is meaningful only after calibration against human-reviewed diagram pairs.
-- `pdf.renderPage/visualQaPage/assembleDocument/visualQaDocument` must implement typeset math, white page backgrounds and image-based post-render QA.
-- `drive.savePrivateArtifact` must confirm private access and exact checksum.
-- `telegram.assertPrivateDestination/sendPrivateDocument` must verify Telegram chat type and recipient before sending.
+The adapters are fail-closed when required provider credentials are missing. The Gemini diagram verifier is enabled by default through `GEMINI_API_KEY`; a missing key or malformed verifier response fails the comparison rather than silently accepting a geometry-only score.
 
-At the time of this implementation, the Google Drive connector is disabled by administrator policy and no Telegram bot connector is available in the connected tools. Provider adapters therefore remain unconfigured; no files have been uploaded or messages sent.
+Provider integration is still staging-only. The Google Drive connector is disabled by administrator policy and no Telegram bot connector is available through the connected tools. Do not interpret implementation or mock-provider CI as evidence that a real Drive upload or Telegram delivery has succeeded.
 
 ## Release gates
 
@@ -83,6 +77,95 @@ Do not enable the feature until:
 7. all CI jobs pass on the feature branch.
 
 No automatic delivery is permitted for documents containing unresolved completeness, annotation or diagram review findings.
+
+
+## Background worker: local and Render staging setup
+
+### Worker behavior
+
+- Phase 0 is the authenticated intake/API operation. It verifies the Drive PDF identity, MIME type, page count, image-only/no-selectable-text constraint and SHA-256 before registering durable jobs.
+- `services/batch-pdf/worker.js` runs bounded worker slots (1–8; default 2). Each slot polls phases 1, 2, 3 and 4 in order. Neon `FOR UPDATE SKIP LOCKED` claims prevent two workers claiming the same phase job.
+- The worker renews each phase lease at approximately one-third of its configured lease duration. A failed renewal aborts the current phase; the job is left for lease expiry/reclaim or marked failed by the queue if ownership remains.
+- Once all phase-4 jobs, audits, questions and diagrams are verified, a separate document finalization lease protects assembly and private Drive/Telegram delivery. The finalization lease is renewed while delivery runs.
+- Phase jobs have four attempts. Terminal `failed` phase jobs are dead letters and are not automatically replayed. Finalization is also bounded to four claims. Expired running leases are recoverable; explicit dead-letter recovery is operator-gated.
+- SIGTERM/SIGINT stop new claims and allow active work to drain. Do not configure a Render shutdown grace period shorter than the longest expected provider call; a hard kill is still recoverable through lease expiry.
+- Keep a single Render worker instance initially. The database claims are concurrency-safe, but external provider side effects and operational cost should be validated before scaling horizontally.
+
+### Required staging environment variables
+
+Set these only on the isolated staging web/API service and staging background worker. Use Render secret environment variables; never commit values.
+
+| Variable | Required by | Purpose |
+|---|---|---|
+| `AGENT_OS_DATABASE_URL` | API + worker | Neon connection string for the isolated `batch-pdf-question-pipeline-staging` child branch only |
+| `BATCH_PDF_PIPELINE_ENABLED` | API | Must be `true` to expose authenticated intake; leave false elsewhere |
+| `BATCH_PDF_WORKER_ENABLED` | Worker | Must be exactly `true` to start the background worker |
+| `GEMINI_API_KEY` | Worker | Gemini Vision extraction, audit, reconstruction and semantic verification |
+| `GEMINI_VISION_MODEL` | Worker (optional) | Gemini model override; default is `gemini-2.5-flash` |
+| `GOOGLE_OAUTH_CLIENT_ID` | API + worker | Google OAuth client |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | API + worker | Google OAuth secret |
+| `GOOGLE_OAUTH_REFRESH_TOKEN` | API + worker | Google Drive refresh token with least-privilege access to the private staging folder |
+| `GOOGLE_DRIVE_PRIVATE_FOLDER_ID` | API + worker | Private staging Drive folder ID |
+| `TELEGRAM_BOT_TOKEN` | Worker | Telegram bot token; store as a secret |
+| `TELEGRAM_PRIVATE_CHAT_ID` | Worker | Exact private chat ID; `getChat` must confirm `type=private` |
+| `BATCH_PDF_WORKER_CONCURRENCY` | Worker (optional) | Integer 1–8; default 2 |
+| `BATCH_PDF_WORKER_POLL_MS` | Worker (optional) | Poll interval 250–30000 ms; default 1500 |
+| `BATCH_PDF_WORKER_LEASE_SECONDS` | Worker (optional) | Lease 60–1800 seconds; default 300 |
+| `BATCH_PDF_WORKER_ID` | Worker (optional) | Stable operator label; unique per worker instance |
+| `BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED` | Recovery command only | Must be exactly `true` for an explicit operator replay |
+
+The API service also needs the existing JARVIS authentication/session secrets and session storage configuration. The CLI uses a short-lived `JARVIS_SESSION_COOKIE`; do not paste it into manifests or shell history.
+
+### Render staging Background Worker: exact setup
+
+Do **not** edit or repurpose the existing live Render service. Create a separate staging service only after the isolated staging database and secrets are ready.
+
+1. In the Render Dashboard, select the non-production workspace/environment and choose **New → Background Worker**.
+2. Connect repository `18110priyanshuraj-creator/Jarvis`; select branch `feature/batch-pdf-question-pipeline`; set root directory to `.`.
+3. Set **Build Command** to:
+   ```bash
+   npm ci && python3 -m pip install --user reportlab pymupdf pillow matplotlib cairosvg scikit-image
+   ```
+4. Set **Start Command** to:
+   ```bash
+   node scripts/batch-pdf-worker.js
+   ```
+5. The repository `apt.txt` declares `poppler-utils`, `librsvg2-bin`, `python3` and `python3-pip` for the PDF toolchain. Confirm these packages are present in the Render build environment before starting the worker.
+6. Set all worker environment variables from the table above. Set `AGENT_OS_DATABASE_URL` to the Neon child branch connection string—not the production branch and never `jarvis-db`. Set `BATCH_PDF_WORKER_ENABLED=true` only after verifying the provider secrets and chat destination.
+7. Choose a small instance and one instance initially. Disable automatic scaling until queue throughput, Gemini rate limits, memory use, and delivery idempotency have been tested.
+8. Deploy the staging worker. Confirm the startup log reports the configured worker ID and concurrency. Confirm missing required variables cause startup exit before any job is claimed.
+9. Submit one controlled image-only fixture PDF through the staging authenticated API. Verify the batch status endpoint, worker phase logs, Neon phase checkpoints, final PDF QA, private Drive permissions, and Telegram private-chat receipt. Then test a 2–3 PDF batch and a forced worker restart to verify lease recovery.
+10. Only after those tests pass should the staging worker be considered operational. Do not connect it to production data, production Drive folders, public Telegram chats, or the live Render service.
+
+### Local worker run
+
+After setting the same staging environment variables in a local `.env` file (excluded from Git):
+
+```bash
+BATCH_PDF_WORKER_ENABLED=true node scripts/batch-pdf-worker.js
+```
+
+The worker loads `dotenv/config`. It emits newline-delimited JSON lifecycle events to stdout and sanitized errors to stderr.
+
+### Explicit dead-letter recovery
+
+Terminal failed phase jobs are not automatically replayed. Inspect the stored error, fix the cause, then use an operator-approved one-job recovery:
+
+```bash
+BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \\
+AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \\
+node scripts/batch-pdf-worker.js recover-dead-letter <phase-job-uuid>
+```
+
+For a document whose finalization exhausted its four attempts:
+
+```bash
+BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true \\
+AGENT_OS_DATABASE_URL="$STAGING_DATABASE_URL" \\
+node scripts/batch-pdf-worker.js recover-finalization <document-uuid>
+```
+
+Recovery resets the selected record's retry counter/state only; it does not repair provider credentials, source files, or QA findings. Never run recovery blindly or against a production database.
 
 ## Authenticated staging intake API and CLI
 
