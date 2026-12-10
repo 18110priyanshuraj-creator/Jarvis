@@ -98,6 +98,8 @@ CREATE INDEX IF NOT EXISTS idx_pdf_pages_document_number ON agent_os.pdf_questio
 CREATE INDEX IF NOT EXISTS idx_pdf_questions_sequence ON agent_os.pdf_question_items(document_id,sequence_no);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pdf_diagrams_page_region_unique ON agent_os.pdf_question_diagrams(page_id,source_region);
 CREATE INDEX IF NOT EXISTS idx_pdf_diagrams_verification ON agent_os.pdf_question_diagrams(verification_status,fidelity_score);
+REVOKE DELETE,TRUNCATE ON agent_os.pdf_question_batches,agent_os.pdf_question_documents,agent_os.pdf_question_pages,agent_os.pdf_question_phase_jobs,agent_os.pdf_question_items,agent_os.pdf_question_diagrams,agent_os.pdf_question_artifacts,agent_os.pdf_question_delivery_receipts,agent_os.pdf_question_pipeline_events FROM jarvis_agent_os_app;
+REVOKE UPDATE ON agent_os.pdf_question_pipeline_events FROM jarvis_agent_os_app;
 GRANT SELECT,INSERT,UPDATE ON agent_os.pdf_question_batches,agent_os.pdf_question_documents,agent_os.pdf_question_pages,agent_os.pdf_question_phase_jobs,agent_os.pdf_question_items,agent_os.pdf_question_diagrams,agent_os.pdf_question_artifacts,agent_os.pdf_question_delivery_receipts TO jarvis_agent_os_app;
 GRANT SELECT,INSERT ON agent_os.pdf_question_pipeline_events TO jarvis_agent_os_app;
 INSERT INTO agent_os.schema_migrations(version,description,checksum,applied_by) VALUES ('0003_batch_pdf_question_pipeline','Durable 4-phase image-only PDF question extraction, diagram QA, artifact and private delivery queue',NULL,'neondb_owner') ON CONFLICT(version) DO NOTHING;
