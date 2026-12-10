@@ -40,6 +40,8 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Run syntax checks and test suite
+        env:
+          AGENT_OS_TEST_DATABASE_URL: ${{ secrets.AGENT_OS_TEST_DATABASE_URL }}
         run: npm run check
 
       - name: Render deterministic study-card preview
