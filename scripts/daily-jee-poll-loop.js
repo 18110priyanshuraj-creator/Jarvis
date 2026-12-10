@@ -193,7 +193,7 @@ export async function runDailyPollLoop({
       correct_option_id: existingPollRows[0].correct_option_id,
       explanation: existingPollRows[0].explanation
     } : null;
-    if (existingPollRows[0]?.status === "open") {
+    if (["open", "closed"].includes(existingPollRows[0]?.status)) {
       await db.query("UPDATE jee_automation.poll_publication_jobs SET status='published',poll_id=$2,updated_at=now() WHERE id=$1", [job.id, pollId]);
       continue;
     }
