@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createBatchPdfWorker, validateBatchPdfWorkerConfig } from "../services/batch-pdf/worker.js";
+import { createBatchPdfQueue } from "../services/batch-pdf/queue.js";
 
 const validEnv = {
   BATCH_PDF_WORKER_ENABLED: "true",
@@ -64,4 +65,15 @@ test("worker rejects incomplete queue contracts instead of running partially", (
   assert.throws(() => createBatchPdfWorker({
     queue: {}, pipeline: {}, config: { concurrency: 1 }
   }), /queue with lease and finalization methods/);
+});
+
+test("failed phase jobs can only be explicitly recovered from the dead-letter state", async () => {
+  let statement = "";
+  const sql = async (parts) => { statement = parts.join(" "); return [{ job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", phase: 2 }]; };
+  sql.transaction = async () => [];
+  const queue = createBatchPdfQueue({ sql });
+  const recovered = await queue.recoverDeadLetter({ jobId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+  assert.equal(recovered.phase, 2);
+  assert.match(statement, /status='failed'/);
+  assert.match(statement, /status='retry_wait'/);
 });
