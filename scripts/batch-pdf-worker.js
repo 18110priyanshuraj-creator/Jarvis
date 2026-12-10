@@ -7,6 +7,19 @@ import { createProductionBatchPdfAdapters } from "../services/batch-pdf/producti
 import { createBatchPdfWorker, validateBatchPdfWorkerConfig } from "../services/batch-pdf/worker.js";
 
 async function main() {
+  const [command, identifier] = process.argv.slice(2);
+  if (command === "recover-dead-letter" || command === "recover-finalization") {
+    if (process.env.BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED !== "true") throw new Error("Set BATCH_PDF_DEAD_LETTER_RECOVERY_ENABLED=true for an explicit operator recovery action.");
+    if (!process.env.AGENT_OS_DATABASE_URL) throw new Error("AGENT_OS_DATABASE_URL is required.");
+    if (!/^[0-9a-f-]{36}$/i.test(identifier || "")) throw new Error("Provide a valid job/document UUID.");
+    const recoveryQueue = createBatchPdfQueue({ sql: neon(process.env.AGENT_OS_DATABASE_URL) });
+    const result = command === "recover-dead-letter"
+      ? await recoveryQueue.recoverDeadLetter({ jobId: identifier })
+      : await recoveryQueue.recoverFinalizationDeadLetter({ documentId: identifier });
+    process.stdout.write(JSON.stringify({ type: "dead_letter.recovered", command, result }) + "\\n");
+    return;
+  }
+  if (command) throw new Error("Usage: node scripts/batch-pdf-worker.js | recover-dead-letter <job-uuid> | recover-finalization <document-uuid>");
   const config = validateBatchPdfWorkerConfig(process.env);
   const sql = neon(process.env.AGENT_OS_DATABASE_URL);
   const queue = createBatchPdfQueue({ sql });
