@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 const STATES = new Set(["CREATED","VALIDATED","PLANNED","QUEUED","RUNNING","VERIFYING","COMPLETED","FAILED","BLOCKED","CANCELLED","NEEDS_RECOVERY"]);
-const DENY = /\b(?:transfer money|wire money|purchase|buy|checkout|pay|payment|delete production|drop database|truncate|grant admin|disable security|export all user data|bulk message|mass message|publish publicly|post publicly|send to all|deploy to production)\b/i;
+const DENY = /\b(?:transfer money|wire money|purchase|buy|checkout|pay|payment|delete (?:all|every|production|permanently)|drop database|truncate|grant admin|change admin(?:istrator)? privileges|disable security|export all user data|bulk message|mass message|publish publicly|post publicly|send to all|deploy to production)\b/i;
 const EXTERNAL = /\b(?:publish|post|send|email|message|upload|deploy|merge|release|purchase|buy|pay|transfer|share externally|change permissions)\b/i;
 const WRITE = /\b(?:create|update|save|modify|write|edit|schedule|add|remove)\b/i;
 const READ_ONLY = new Set(["workflow_inventory","system_health","agent_registry","task_metrics"]);
@@ -19,6 +19,7 @@ function taskTypeFor(text) {
 }
 
 export function createBusinessTaskPlan(input = {}) {
+  if (typeof input.objective !== "string" || input.objective.normalize("NFKC").trim().length > 1200) throw new TypeError("Task objective must contain 4 to 1,200 characters.");
   const objective = clean(input.objective, 1200);
   if (objective.length < 4) throw new TypeError("Task objective must contain 4 to 1,200 characters.");
   const risk = DENY.test(objective) ? 3 : EXTERNAL.test(objective) ? 2 : WRITE.test(objective) ? 1 : 0;
