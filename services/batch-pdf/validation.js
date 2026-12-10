@@ -51,11 +51,11 @@ export function validateExtractedQuestions(questions, pageNumber) {
 }
 
 export function assertSafeSvg(svg) {
-  if (typeof svg !== "string" || svg.length < 20 || svg.length > 2_000_000 || !/^\\s*<svg\\b/i.test(svg)) {
+  if (typeof svg !== "string" || svg.length < 20 || svg.length > 2_000_000 || !/^\s*<svg\b/i.test(svg)) {
     throw Object.assign(new TypeError("SVG is malformed."), { code: "UNSAFE_SVG" });
   }
-  const withoutNamespace = svg.replace(/xmlns=["']http:\/\/www\\.w3\\.org\/2000\/svg["']/gi, "");
-  if (/<script\\b|\\bon[a-z]+\\s*=|javascript:|<foreignObject\\b|(?:href|src)\\s*=\\s*["'](?:https?:|data:|file:)/i.test(withoutNamespace)) {
+  const withoutNamespace = svg.replace(/xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/gi, "");
+  if (/<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|(?:href|src)\s*=\s*["'](?:https?:|data:|file:)/i.test(withoutNamespace)) {
     throw Object.assign(new TypeError("SVG contains active or external content."), { code: "UNSAFE_SVG" });
   }
   return svg;
