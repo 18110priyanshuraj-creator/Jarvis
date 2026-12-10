@@ -42,6 +42,17 @@ jobs:
       - name: Run syntax checks and test suite
         run: npm run check
 
+      - name: Render deterministic study-card preview
+        run: node scripts/render-study-card-preview.js
+
+      - name: Upload study-card preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: business-os-study-card-preview
+          path: artifacts/business-os-study-card-preview.png
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
