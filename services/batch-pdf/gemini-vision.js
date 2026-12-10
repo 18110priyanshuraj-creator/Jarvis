@@ -1,8 +1,85 @@
-const endpoint="https://generativelanguage.googleapis.com/v1beta/models/";
-function key(){const v=process.env.GEMINI_API_KEY;if(!v)throw Object.assign(new Error("GEMINI_API_KEY is required."),{code:"PROVIDER_CONFIG_MISSING"});return v;}
-async function call({image,prompt,schema,signal,fetchImpl=fetch}){const model=process.env.GEMINI_VISION_MODEL||"gemini-2.5-flash";const r=await fetchImpl(`${endpoint}${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key())}`,{method:"POST",headers:{"content-type":"application/json"},signal,body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt},{inlineData:{mimeType:"image/png",data:Buffer.from(image).toString("base64")}}]}],generationConfig:{responseMimeType:"application/json",responseSchema:schema,temperature:0.1}})});const body=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(`Gemini HTTP ${r.status}`),{code:"GEMINI_HTTP_ERROR"});const raw=body.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");if(!raw)throw new Error("Gemini returned no JSON.");let out;try{out=JSON.parse(raw);}catch{throw new Error("Gemini response JSON is malformed.");}return out;}
-const region={type:"OBJECT",required:["x","y","width","height"],properties:{x:{type:"NUMBER"},y:{type:"NUMBER"},width:{type:"NUMBER"},height:{type:"NUMBER"}}};
-export function createGeminiVisionAdapter({fetchImpl=fetch}={}){return Object.freeze({
-async extractQuestions({image,pageNumber,documentPageCount,priorSequenceContext,signal}){return call({image,signal,fetchImpl,prompt:`Image-only visual extraction, no OCR. Extract every student-facing typed/handwritten question and subquestion in reading order. Exclude teacher solution scribbles. Use globally continuing sequence numbers. Mark ambiguous ownership for review. Page ${pageNumber}/${documentPageCount}. Previous ledger: ${JSON.stringify(priorSequenceContext)}. Include normalized 0..1000 sourceRegion and faithful transcription/math.`,schema:{type:"OBJECT",required:["questions"],properties:{questions:{type:"ARRAY",items:{type:"OBJECT",required:["sequenceNo","questionKind","visualContent","sourceRegion","annotationReviewStatus"],properties:{sequenceNo:{type:"INTEGER"},questionKind:{type:"STRING",enum:["typed","handwritten","mixed","unknown"]},visualContent:{type:"OBJECT",properties:{transcription:{type:"STRING"},math:{type:"ARRAY",items:{type:"STRING"}},subquestions:{type:"ARRAY",items:{type:"OBJECT"}}}},sourceRegion:region,annotationReviewStatus:{type:"STRING",enum:["checked_no_solution_scribbles","excluded_teacher_scribbles","ambiguous"]},confidence:{type:"NUMBER"}}}}}}});},
-async detectDiagrams({image,pageNumber,schema,signal}){return call({image,signal,fetchImpl,prompt:`Detect question diagrams on page ${pageNumber}; ignore teacher solution sketches. Return normalized crop regions and question sequence numbers.`,schema});},\nasync recreateDiagram({image,diagram,attempt,signal}){const result=await call({image,signal,fetchImpl,prompt:`Recreate the described physics diagram as self-contained SVG viewBox 0 0 1000 700, white background, black geometry, labels and arrows faithful to the source. No scripts/external resources. Attempt ${attempt+1}. Description: ${diagram.description}. Region: ${JSON.stringify(diagram.sourceRegion)}. Return svg field.`,schema:{type:"OBJECT",required:["svg"],properties:{svg:{type:"STRING"}}}});return result;},\nasync cropRegion({image,region,signal}){const {execFile}=await import("node:child_process");const {promisify}=await import("node:util");const {mkdtemp,writeFile,readFile,rm}=await import("node:fs/promises");const os=await import("node:os"),path=await import("node:path");const dir=await mkdtemp(path.join(os.tmpdir(),"jarvis-crop-"));try{const src=path.join(dir,"src.png"),dst=path.join(dir,"crop.png");await writeFile(src,image);const script="from PIL import Image\nimport sys,json\nim=Image.open(sys.argv[1]); x,y,w,h=map(float,sys.argv[2:]); W,H=im.size; im.crop((int(x*W/1000),int(y*H/1000),int((x+w)*W/1000),int((y+h)*H/1000))).save(sys.argv[3])";await promisify(execFile)("python3",["-c",script,src,String(region.x),String(region.y),String(region.width),String(region.height),dst],{signal});return new Uint8Array(await readFile(dst));}finally{await rm(dir,{recursive:true,force:true});}},\nasync auditCompleteness({pageImage, pageNumber,pageCount,questions,previousPage,nextPage,checks,signal}){return call({image:pageImage,signal,fetchImpl,prompt:`Visually audit page ${pageNumber}/${pageCount} and adjacent ledger. Check ${checks.join(",")}. Current questions ${JSON.stringify(questions)}; previous ${JSON.stringify(previousPage)}; next ${JSON.stringify(nextPage)}. Return verified only with affirmative evidence of completeness; else needs_review and enumerate missing and ambiguous sequence numbers.`,schema:{type:"OBJECT",required:["status","missingQuestionSequences","needsReviewSequences","findings"],properties:{status:{type:"STRING",enum:["verified","needs_review"]},missingQuestionSequences:{type:"ARRAY",items:{type:"INTEGER"}},needsReviewSequences:{type:"ARRAY",items:{type:"INTEGER"}},findings:{type:"ARRAY",items:{type:"STRING"}}}}});}
-});}
+const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/";
+
+function apiKey() {
+  const value = process.env.GEMINI_API_KEY;
+  if (!value) throw Object.assign(new Error("GEMINI_API_KEY is required."), { code: "PROVIDER_CONFIG_MISSING" });
+  return value;
+}
+
+async function call({ image, prompt, schema, signal, fetchImpl = fetch }) {
+  const model = process.env.GEMINI_VISION_MODEL || "gemini-2.5-flash";
+  const response = await fetchImpl(`${endpoint}${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey())}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: Buffer.from(image).toString("base64") } }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0.1 }
+    })
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(`Gemini HTTP ${response.status}`), { code: "GEMINI_HTTP_ERROR" });
+  const raw = body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");
+  if (!raw) throw new Error("Gemini returned no JSON.");
+  try { return JSON.parse(raw); } catch { throw new Error("Gemini response JSON is malformed."); }
+}
+
+const regionSchema = {
+  type: "OBJECT", required: ["x", "y", "width", "height"],
+  properties: { x: { type: "NUMBER" }, y: { type: "NUMBER" }, width: { type: "NUMBER" }, height: { type: "NUMBER" } }
+};
+
+export function createGeminiVisionAdapter({ fetchImpl = fetch } = {}) {
+  return Object.freeze({
+    async extractQuestions({ image, pageNumber, documentPageCount, priorSequenceContext, signal }) {
+      return call({
+        image, signal, fetchImpl,
+        prompt: `Image-only visual extraction; do not use OCR. Extract every student-facing question and subquestion in reading order. Exclude teacher solution scribbles. Continue global sequence numbering. Mark ambiguous ownership for review. Page ${pageNumber}/${documentPageCount}. Previous ledger: ${JSON.stringify(priorSequenceContext)}. Return source regions normalized to 0..1000.`,
+        schema: {
+          type: "OBJECT", required: ["questions"],
+          properties: { questions: { type: "ARRAY", items: { type: "OBJECT", required: ["sequenceNo", "questionKind", "visualContent", "sourceRegion", "annotationReviewStatus"], properties: {
+            sequenceNo: { type: "INTEGER" }, questionKind: { type: "STRING", enum: ["typed", "handwritten", "mixed", "unknown"] },
+            visualContent: { type: "OBJECT", properties: { transcription: { type: "STRING" }, math: { type: "ARRAY", items: { type: "STRING" } }, subquestions: { type: "ARRAY", items: { type: "OBJECT" } } } },
+            sourceRegion: regionSchema, annotationReviewStatus: { type: "STRING", enum: ["checked_no_solution_scribbles", "excluded_teacher_scribbles", "ambiguous"] }, confidence: { type: "NUMBER" }
+          } } } }
+        }
+      });
+    },
+    async detectDiagrams({ image, pageNumber, schema, signal }) {
+      return call({ image, signal, fetchImpl, prompt: `Detect student-facing question diagrams on page ${pageNumber}; ignore teacher solution sketches. Return normalized crop regions and question sequence numbers.`, schema });
+    },
+    async recreateDiagram({ image, diagram, attempt, signal }) {
+      return call({
+        image, signal, fetchImpl,
+        prompt: `Recreate the described physics diagram as self-contained SVG, viewBox 0 0 1000 700, white background, crisp black geometry, labels and arrows faithful to source. No scripts or external resources. Attempt ${attempt + 1}. Description: ${diagram.description}. Region: ${JSON.stringify(diagram.sourceRegion)}. Return svg.`,
+        schema: { type: "OBJECT", required: ["svg"], properties: { svg: { type: "STRING" } } }
+      });
+    },
+    async cropRegion({ image, region, signal }) {
+      const { execFile } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      const { mkdtemp, writeFile, readFile, rm } = await import("node:fs/promises");
+      const os = await import("node:os"), path = await import("node:path");
+      const dir = await mkdtemp(path.join(os.tmpdir(), "jarvis-crop-"));
+      try {
+        const src = path.join(dir, "src.png"), dst = path.join(dir, "crop.png");
+        await writeFile(src, image, { mode: 0o600 });
+        const script = "from PIL import Image\nimport sys\nim=Image.open(sys.argv[1]); x,y,w,h=map(float,sys.argv[2:]); W,H=im.size; im.crop((int(x*W/1000),int(y*H/1000),int((x+w)*W/1000),int((y+h)*H/1000))).save(sys.argv[3])";
+        await promisify(execFile)("python3", ["-c", script, src, String(region.x), String(region.y), String(region.width), String(region.height), dst], { signal, timeout: 30000 });
+        return new Uint8Array(await readFile(dst));
+      } finally { await rm(dir, { recursive: true, force: true }); }
+    },
+    async auditCompleteness({ pageImage, pageNumber, pageCount, questions, previousPage, nextPage, checks, signal }) {
+      return call({
+        image: pageImage, signal, fetchImpl,
+        prompt: `Audit page ${pageNumber}/${pageCount} against adjacent-page ledger. Checks: ${(checks || []).join(",")}. Current: ${JSON.stringify(questions)}; previous: ${JSON.stringify(previousPage)}; next: ${JSON.stringify(nextPage)}. Mark verified only with affirmative evidence of completeness; otherwise needs_review.`,
+        schema: { type: "OBJECT", required: ["status", "missingQuestionSequences", "needsReviewSequences", "findings"], properties: {
+          status: { type: "STRING", enum: ["verified", "needs_review"] },
+          missingQuestionSequences: { type: "ARRAY", items: { type: "INTEGER" } },
+          needsReviewSequences: { type: "ARRAY", items: { type: "INTEGER" } },
+          findings: { type: "ARRAY", items: { type: "STRING" } }
+        } }
+      });
+    }
+  });
+}
