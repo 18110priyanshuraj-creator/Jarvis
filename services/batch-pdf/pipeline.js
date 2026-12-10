@@ -15,6 +15,23 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
   const required = ["source", "vision", "audit", "diagrams", "pdf", "drive", "telegram"];
   for (const key of required) if (!adapters?.[key]) throw new TypeError(`Missing ${key} adapter.`);
 
+  async function enqueueBatch({ batchKey, documents, metadata = {}, signal } = {}) {
+    assertAbort(signal);
+    if (!Array.isArray(documents) || documents.length < 1 || documents.length > 30) throw Object.assign(new TypeError("A batch must contain 1-30 PDFs."), { code: "INVALID_BATCH_SIZE" });
+    const inspected = [];
+    for (const document of documents) {
+      assertAbort(signal);
+      const source = await adapters.source.inspectPdf({ fileId: document.fileId, signal });
+      if (source?.mimeType !== "application/pdf" || source?.hasSelectableText !== false ||
+          !Number.isInteger(source?.pageCount) || source.pageCount < 1 || source.pageCount > 50 ||
+          !/^[a-f0-9]{64}$/i.test(source?.sha256 || "")) {
+        throw Object.assign(new Error("Source must be a verified image-only PDF with 1-50 pages and a SHA-256 checksum."), { code: "SOURCE_PDF_VALIDATION_FAILED" });
+      }
+      inspected.push({ fileId: document.fileId, name: source.name || document.name, pageCount: source.pageCount, sha256: source.sha256 });
+    }
+    return queue.registerBatch({ batchKey, documents: inspected, metadata: { ...metadata, ingestionMode: "image_only_no_ocr", totalPages: inspected.reduce((sum, item) => sum + item.pageCount, 0) } });
+  }
+
   async function runOne({ phase, workerId, signal } = {}) {
     assertAbort(signal);
     const job = await queue.claimNext({ phase, workerId });
@@ -155,5 +172,5 @@ export function createBatchPdfPipeline({ queue, adapters, onEvent = async () => 
     return { stored, artifact, delivery, qa, alreadyDelivered: false };
   }
 
-  return Object.freeze({ runOne, finalizeDocument });
+  return Object.freeze({ enqueueBatch, runOne, finalizeDocument });
 }
