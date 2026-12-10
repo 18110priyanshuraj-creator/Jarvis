@@ -360,19 +360,27 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
       )
       UPDATE agent_os.pdf_question_documents d
       SET status='running',updated_at=now(),
-          metadata=jsonb_set(d.metadata,'{finalizationAttempts}',
-            to_jsonb(COALESCE((d.metadata->>'finalizationAttempts')::integer,0)+1),true)
+          metadata=jsonb_set(jsonb_set(d.metadata,'{finalizationAttempts}',
+            to_jsonb(COALESCE((d.metadata->>'finalizationAttempts')::integer,0)+1),true),'{finalizationWorkerId}',to_jsonb(${workerId}::text),true)
       FROM candidate c WHERE d.document_id=c.document_id
       RETURNING d.document_id
     `;
     return rows[0] || null;
   }
 
+  async function renewFinalizationLease({ documentId, workerId }) {
+    const rows = await sql`UPDATE agent_os.pdf_question_documents SET updated_at=now()
+      WHERE document_id=${documentId}::uuid AND status='running'
+        AND metadata->>'finalizationWorkerId'=${workerId} RETURNING document_id`;
+    if (!rows[0]) throw Object.assign(new Error("Finalization lease could not be renewed."), { code: "FINALIZATION_LEASE_LOST" });
+    return rows[0];
+  }
+
   async function completeFinalization({ documentId, workerId }) {
     const rows = await sql`
       UPDATE agent_os.pdf_question_documents
       SET status='completed',updated_at=now()
-      WHERE document_id=${documentId}::uuid AND status='running'
+      WHERE document_id=${documentId}::uuid AND status='running' AND metadata->>'finalizationWorkerId'=${workerId}
       RETURNING batch_id
     `;
     if (!rows[0]) throw Object.assign(new Error("Finalization lease was lost before completion."), { code: "FINALIZATION_LEASE_LOST" });
@@ -401,7 +409,7 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
             'message',${String(error?.message || "Finalization failed").slice(0,500)}
           )),
           updated_at=now()
-      WHERE document_id=${documentId}::uuid AND status='running'
+      WHERE document_id=${documentId}::uuid AND status='running' AND metadata->>'finalizationWorkerId'=${workerId}
       RETURNING status
     `;
     if (!rows[0]) throw Object.assign(new Error("Finalization lease was lost before release."), { code: "FINALIZATION_LEASE_LOST" });
@@ -442,5 +450,5 @@ export function createBatchPdfQueue({ sql: sqlInput } = {}) {
     return { document: docs[0], questions, diagrams };
   }
 
-  return Object.freeze({ registerBatch, claimNext, renewLease, completeJob, failJob, recoverDeadLetter, claimNextFinalization, completeFinalization, releaseFinalization, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
+  return Object.freeze({ registerBatch, claimNext, renewLease, completeJob, failJob, recoverDeadLetter, claimNextFinalization, renewFinalizationLease, completeFinalization, releaseFinalization, getPageContext, persistExtractedQuestions, persistDiagrams, recordAudit, getSequenceContext, getBatchStatus, getDocumentAssemblyData, assertDocumentReady, recordArtifact, getDeliveryReceipt, recordDelivery });
 }
