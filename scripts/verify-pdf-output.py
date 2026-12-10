@@ -4,7 +4,7 @@ from PIL import Image
 path=sys.argv[1]; doc=fitz.open(path); leaks=0; white=True; seq=[]; embedded_images=0; rendered_math_pixels=0
 for page in doc:
     text=page.get_text()
-    leaks += len(re.findall(r'\\\\(?:frac|sqrt|begin|end|left|right|cdot|times|alpha|beta|theta|pi|mu|vec)\\b|\\$|\\\\[A-Za-z]+',text))
+    leaks += len(re.findall(r'\\(?:frac|sqrt|begin|end|left|right|cdot|times|alpha|beta|theta|pi|mu|vec)\\b|\\$|\\[A-Za-z]+',text))
     seq += [int(x) for x in re.findall(r'\\bQ(\\d+)\\.',text)]
     embedded_images += len(page.get_images(full=True))
     pix=page.get_pixmap(matrix=fitz.Matrix(1,1),alpha=False)
