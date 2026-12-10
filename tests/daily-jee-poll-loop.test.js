@@ -117,6 +117,7 @@ test("sends exactly two anonymous quiz polls with 24-hour close dates when expli
     sqlClient: db,
     fetchImpl,
     now,
+    clock: () => now,
     logger: { error() {} }
   });
   const polls = telegramCalls.filter((call) => call.method === "sendPoll");
