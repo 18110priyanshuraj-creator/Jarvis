@@ -173,7 +173,7 @@ BEGIN
   IF p_owner_user_id IS NULL OR p_owner_user_id='' OR p_scheduled_for IS NULL THEN
     RAISE EXCEPTION 'owner and scheduled timestamp are required';
   END IF;
-  v_day := extract(isodow FROM (p_scheduled_for AT TIME ZONE 'Asia/Kolkata'))::integer;
+  v_day := (((p_scheduled_for AT TIME ZONE 'Asia/Kolkata')::date - DATE '2026-12-07') % 3 + 3) % 3;
   v_subjects := CASE ((v_day-1)%3)
     WHEN 0 THEN ARRAY['Physics','Maths']
     WHEN 1 THEN ARRAY['Chemistry','Physics']
