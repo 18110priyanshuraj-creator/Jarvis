@@ -171,7 +171,7 @@ export function createBusinessOrchestrator({
     const recovered = [];
     for (const entry of entries) {
       const worker = specialists[entry.specialist];
-      if (!entry.recoverable || typeof worker !== "function" || (entry.recoveryAttempts || 0) >= attemptsAllowed) continue;
+      if (!entry.recoverable || typeof worker !== "function" || (entry.recoveryAttempts || 0) > attemptsAllowed) continue;
       let success = false;
       for (let attempt = 1; attempt <= attemptsAllowed; attempt += 1) {
         const controller = new AbortController();
@@ -186,7 +186,7 @@ export function createBusinessOrchestrator({
           success = true;
           break;
         } catch (error) {
-          entry.recoveryAttempts = (entry.recoveryAttempts || 0) + 1;
+          if (!usesAtomicClaim) entry.recoveryAttempts = (entry.recoveryAttempts || 0) + 1;
           await deadLetterStore.put({ ...entry, recoveryAttempts: entry.recoveryAttempts, lastRecoveryError: error?.code || "RECOVERY_FAILED" });
           if (attempt < attemptsAllowed) await sleep(Math.min(maxBackoffMs, Math.max(0, Math.round(Math.min(maxBackoffMs, baseBackoffMs * (2 ** (attempt - 1))) * (0.5 + random())))));
         }
