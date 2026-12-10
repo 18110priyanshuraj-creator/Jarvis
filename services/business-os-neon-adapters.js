@@ -174,7 +174,7 @@ export function createNeonCanaryStateStore({ sql: sqlInput, now = () => new Date
     return {
       stableVersion: state.stableVersion, activeVersion: state.activeVersion,
       trafficPercent: state.trafficPercent, permissionFingerprint: state.permissionFingerprint,
-      capturedAt: state.updatedAt
+      candidateVersion: state.candidateVersion, capturedAt: state.updatedAt
     };
   }
 
@@ -198,15 +198,6 @@ export function createNeonCanaryStateStore({ sql: sqlInput, now = () => new Date
       const error = new Error("Canary state is not initialized; no traffic state was changed.");
       error.code = "CANARY_STATE_UNINITIALIZED";
       throw error;
-    }
-    if (mode === "rollback") {
-      const current = await getState();
-      await sql`
-        INSERT INTO agent_os.canary_rollback_records
-          (candidate_version, restored_version, reason, permission_fingerprint, permission_unchanged)
-        VALUES (${current.candidateVersion || null}, ${version}, 'REGRESSION_OR_PERMISSION_GUARD',
-          ${current.permissionFingerprint}, true)
-      `;
     }
     return getState();
   }
