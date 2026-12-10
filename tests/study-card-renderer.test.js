@@ -35,5 +35,5 @@ test("rejects empty and excessive content before rasterization",()=>{
   assert.throws(()=>normalizeStudyCard({title:"",sections:[]}),/title/i);
   assert.throws(()=>normalizeStudyCard({title:"A",sections:[]}),/1 to 5 sections/i);
   assert.throws(()=>normalizeStudyCard({title:"A",sections:[{heading:"",lines:["x"]}]}),/heading/i);
-  assert.throws(()=>renderStudyCard({title:"Long",sections:[{heading:"Content",lines:Array(6).fill("A".repeat(240))},{heading:"More",lines:Array(6).fill("B".repeat(240))},{heading:"More",lines:Array(6).fill("C".repeat(240))},{heading:"More",lines:Array(6).fill("D".repeat(240))},{heading:"More",lines:Array(6).fill("E".repeat(240))}]}),/too long/i);
+  assert.throws(()=>renderStudyCard({title:"Long",sections:[{heading:"Content",lines:Array(6).fill("A".repeat(150))},{heading:"More",lines:Array(6).fill("B".repeat(150))},{heading:"More",lines:Array(6).fill("C".repeat(150))},{heading:"More",lines:Array(6).fill("D".repeat(150))},{heading:"More",lines:Array(6).fill("E".repeat(150))}]}),/too long/i);
 });
