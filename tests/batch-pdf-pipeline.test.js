@@ -25,7 +25,7 @@ function makeQueue(phaseJob = job()) {
     async persistDiagrams(args) { calls.diagrams.push(args); },
     async recordAudit(args) { calls.audit.push(args); },
     async getSequenceContext() { return { questions: [], previousPage: null, nextPage: null }; },
-    async assertDocumentReady() { calls.ready += 1; },
+    async assertDocumentReady() { calls.ready += 1; },\n    async getDocumentAssemblyData() { return { document: { document_id: job().document.document_id, page_count: 1, source_file_id: "drive-file-001", source_name: "test.pdf" }, questions: [], diagrams: [] }; },
     async recordArtifact(args) { calls.artifacts.push(args); return { artifact_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", batch_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }; },
     async getDeliveryReceipt() { return null; },
     async recordDelivery(args) { calls.receipts.push(args); return { status: args.status }; }
